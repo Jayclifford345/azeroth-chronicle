@@ -84,7 +84,7 @@ class Companion:
                 path = self.folder / (key + ".jsonl")
                 item["logs_read"] = path.is_file() and offsets.get(key, -1) >= path.stat().st_size
                 item.update(checkpoint_ms=checks.get(key), trace_id=activity_trace_id(key))
-                for name, signal in (("metrics", "checkpoint_metrics"), ("traces", TRACE_SIGNAL)):
+                for name, signal in (("logs", "logs"), ("metrics", "checkpoint_metrics"), ("traces", TRACE_SIGNAL)):
                     item[name] = (key, signal) in sent
                     item[name + "_attempt"] = attempts.get((key, signal), {})
                 if item["metrics"] and (key, GROWTH_SIGNAL) not in sent:

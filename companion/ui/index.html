@@ -144,18 +144,7 @@
         <fieldset>
           <legend>Grafana Cloud</legend>
           <label>Stack URL<input id="stack_url" type="url" required /></label
-          ><label
-            >Loki push URL<input id="loki_url" type="url" required
-          /></label>
-          <div class="split">
-            <label>Loki user ID<input id="loki_user" required /></label
-            ><label
-              >Logs write token<input
-                id="loki_token"
-                type="password"
-                autocomplete="new-password"
-            /></label>
-          </div>
+          >
           <label
             >OpenTelemetry endpoint (ending in /otlp)<input
               id="otlp_url"
@@ -165,7 +154,7 @@
           <div class="split">
             <label>OTLP instance ID<input id="otlp_user" required /></label
             ><label
-              >Metrics and traces write token<input
+              >Logs, metrics and traces write token<input
                 id="otlp_token"
                 type="password"
                 autocomplete="new-password"

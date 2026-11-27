@@ -154,6 +154,8 @@ ROWS = {
     "r": ("reputation", ("observation", "faction_id", "faction_name", "standing", "reaction")),
     "b": ("gear_start", ("slot", "item_id", "item_name")),
     "c": ("gear_swap", ("slot", "previous_item_id", "previous_item_name", "item_id", "item_name")),
+    "v": ("combat_vitals", ("fight_seq", "health", "health_max", "npc_id", "npc_name", "target_health", "target_health_max")),
+    "m": ("combat_damage", ("fight_seq", "damage_dealt", "damage_taken")),
     "f": ("combat", ("state", "map_id", "zone", "x", "y")),
     "a": ("armor", ("armor",)),
     "z": ("zone_change", ("map_id", "zone")),

@@ -11,10 +11,9 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 CLOUD = ROOT / "cloud"
 ENV = Path(os.environ.get("AZEROTH_CHRONICLE_CLOUD_ENV", CLOUD / ".env")).expanduser().resolve()
-FIELDS = {"loki_url": "GRAFANA_CLOUD_LOKI_URL", "loki_user": "GRAFANA_CLOUD_LOKI_USER",
-          "otlp_url": "ALLOYROUTE_OTLP_ENDPOINT", "otlp_user": "ALLOYROUTE_OTLP_USER",
+FIELDS = {"otlp_url": "ALLOYROUTE_OTLP_ENDPOINT", "otlp_user": "ALLOYROUTE_OTLP_USER",
           "stack_url": "ALLOYROUTE_STACK_URL"}
-TOKENS = {"loki_token": "ALLOYROUTE_LOKI_TOKEN", "otlp_token": "ALLOYROUTE_OTLP_TOKEN"}
+LEGACY_FIELDS = {"GRAFANA_CLOUD_LOKI_URL", "GRAFANA_CLOUD_LOKI_USER", "ALLOYROUTE_LOKI_TOKEN"}
 
 
 def save_private(path, body):
@@ -40,7 +39,7 @@ def read_env():
 def public_cloud():
     env = read_env()
     return {**{k: env.get(v, "") for k, v in FIELDS.items()},
-            **{k + "_set": bool(env.get(v)) for k, v in TOKENS.items()}}
+            "otlp_token_set": bool(env.get("ALLOYROUTE_OTLP_TOKEN"))}
 
 
 def https_url(value):
@@ -61,19 +60,17 @@ def configure_cloud(data):
         elif not value.isdecimal():
             raise ValueError("Enter the numeric Cloud instance IDs.")
         updates[var] = value
-    for key, var in TOKENS.items():
-        group = key.split("_")[0]
-        token = data.get(key, "").strip()
-        if not token and any(updates[FIELDS[group + suffix]] != env.get(FIELDS[group + suffix])
-                             for suffix in ("_url", "_user")):
-            raise ValueError("Enter a new token when changing its destination or instance ID.")
-        token = token or env.get(var, "")
-        if not re.fullmatch(r"[A-Za-z0-9._=+/-]+", token):
-            raise ValueError("Enter a Cloud write token for each destination.")
-        updates[var] = token
+    token = data.get("otlp_token", "").strip()
+    if not token and any(updates[FIELDS[k]] != env.get(FIELDS[k]) for k in ("otlp_url", "otlp_user")):
+        raise ValueError("Enter a new token when changing its destination or instance ID.")
+    token = token or env.get("ALLOYROUTE_OTLP_TOKEN", "")
+    if not re.fullmatch(r"[A-Za-z0-9._=+/-]+", token):
+        raise ValueError("Enter the Cloud telemetry write token.")
+    updates["ALLOYROUTE_OTLP_TOKEN"] = token
     # Keep unrelated Compose settings and comments intact.
     lines = ENV.read_text().splitlines() if ENV.exists() else []
-    lines = [line for line in lines if line.partition("=")[0] not in updates]
+    replaced = updates.keys() | LEGACY_FIELDS
+    lines = [line for line in lines if line.partition("=")[0] not in replaced]
     lines.extend(f"{key}={value}" for key, value in updates.items())
     save_private(ENV, "\n".join(lines) + "\n")
 

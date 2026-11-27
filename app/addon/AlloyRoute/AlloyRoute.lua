@@ -304,13 +304,93 @@ local function commit()
     pending, pendingBytes = {}, 0
 end
 
+-- Keep only readable samples of the player and the selected hostile NPC.
+local function fightVitals()
+    if not segment or not segment.inCombat then return end
+    local id, name, hp, maximum = "", "", "", ""
+    local hostile = UnitCanAttack and UnitCanAttack("player", "target")
+    if readable(hostile) and hostile then
+        local guid = UnitGUID("target")
+        if readable(guid) then
+            local kind, _, _, _, _, creature = strsplit("-", guid)
+            if kind == "Creature" or kind == "Vehicle" then
+                segment.sawOpponent = true
+                id, name = int(tonumber(creature)), text(UnitName("target"))
+                hp, maximum = int(UnitHealth("target")), int(UnitHealthMax("target"))
+            end
+        end
+    end
+    local body = table.concat({int(UnitHealth("player")), int(UnitHealthMax("player")), id, name, hp, maximum}, "|")
+    if body ~= "|||||" and body ~= segment.lastVitals then
+        segment.lastVitals = body
+        record("v", int(segment.fightSeq), body)
+    end
+end
+
+local function meterSessions()
+    if not (C_DamageMeter and C_DamageMeter.GetAvailableCombatSessions and Enum and Enum.DamageMeterType) then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    if C_DamageMeter.IsDamageMeterAvailable and not C_DamageMeter.IsDamageMeterAvailable() then return end
+    local sessions = C_DamageMeter.GetAvailableCombatSessions()
+    if not readable(sessions) then return end
+    local ids = {}
+    for _, session in ipairs(sessions) do
+        if readable(session) and readable(session.sessionID) then ids[session.sessionID] = true end
+    end
+    return ids
+end
+
+local function playerDamage(id, kind)
+    local session = C_DamageMeter.GetCombatSessionFromID(id, kind)
+    if not readable(session) or not readable(session.combatSources) then return "" end
+    for _, source in ipairs(session.combatSources) do
+        if readable(source) and readable(source.isLocalPlayer) and source.isLocalPlayer then
+            return int(source.totalAmount)
+        end
+    end
+    return ""
+end
+
+-- Match one newly completed meter session. Never reuse an older fight or party totals.
+local function finishDamage(owner, seq, previous)
+    if segment ~= owner or owner.inCombat or owner.fightSeq ~= seq then return end
+    local current = meterSessions()
+    owner.meterBaseline = current
+    if not previous or not current or not C_DamageMeter.GetCombatSessionFromID then return end
+    local id
+    for candidate in pairs(current) do
+        if not previous[candidate] then
+            if id then return end
+            id = candidate
+        end
+    end
+    if not id then return end
+    local dealt = playerDamage(id, Enum.DamageMeterType.DamageDone)
+    local taken = playerDamage(id, Enum.DamageMeterType.DamageTaken)
+    if dealt ~= "" or taken ~= "" then
+        record("m", int(seq), dealt, taken)
+        return true
+    end
+end
+
 -- A boundary records player combat state and the position exposed by the client.
 local function combat(active, initial)
     if not segment or segment.inCombat == active then return end
+    if not active and segment.inCombat then fightVitals() end
+    if not segment then return end
     segment.inCombat = active
     local map, zone, x, y = place()
     local state = initial and (active and "already_active" or "idle") or (active and "entered" or "left")
-    record("f", state, int(map), text(zone), int(x), int(y))
+    if not record("f", state, int(map), text(zone), int(x), int(y)) then return end
+    if active then
+        segment.fightSeq, segment.lastVitals, segment.sawOpponent = segment.seq, nil, false
+        fightVitals()
+    elseif not initial then
+        local owner, seq, previous = segment, segment.fightSeq, segment.meterBaseline
+        if seq and not finishDamage(owner, seq, previous) and previous then
+            C_Timer.After(1, function() finishDamage(owner, seq, previous) end)
+        end
+    end
 end
 
 -- Record readable observations once per change. Every new segment starts with baselines.
@@ -417,7 +497,8 @@ end
 
 local function target()
     if not segment then return end
-    if not UnitExists("target") then segment.observations.target = nil; return end
+    local exists = UnitExists("target")
+    if not readable(exists) or not exists then segment.observations.target = nil; return end
     local guid = UnitGUID("target")
     if not readable(guid) then return end
     local kind, _, _, _, _, id = strsplit("-", guid)
@@ -494,6 +575,7 @@ local function start()
     AlloyRouteAutoRecord = true
     append(header, false)
     segment = { id = id, seq = 0, count = 0, gear = GetInventoryItemID and gear, retryGear = {}, observations = {} }
+    segment.meterBaseline = meterSessions()
     lastZone, lastBody, reminder, exportRequested, full = nil, nil, 0, false, false
     for slot, body in ipairs(baseline) do
         if not gear[slot] then segment.retryGear[slot] = false end
@@ -513,7 +595,8 @@ local function start()
             gearChange(slot, hasCurrent)
             if not segment then return end
         end
-        snapshot(false)
+        fightVitals()
+        if segment then snapshot(false) end
     end)
     refreshPanel()
     if savedRows > 0 then
@@ -698,7 +781,9 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "UPDATE_FACTION" then reputation()
     elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then subzone()
     elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then life()
-    elseif event == "PLAYER_TARGET_CHANGED" then target()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        target()
+        if segment and segment.inCombat and not segment.sawOpponent then fightVitals() end
     elseif event == "CHAT_MSG_LOOT" then loot((...), select(11, ...))
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         combat(event == "PLAYER_REGEN_DISABLED", false)

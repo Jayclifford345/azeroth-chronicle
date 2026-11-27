@@ -1,4 +1,4 @@
-"""Send native metrics and session traces from completed Azeroth Chronicle JSONL files."""
+"""Send OTLP logs, metrics and session traces from completed Azeroth Chronicle JSONL files."""
 import hashlib
 import json
 import logging
@@ -44,12 +44,17 @@ def session_summary(header, rows):
     combat_start = None
     combat_seconds = combat_entries = 0
     combat_observed = False
+    damage = {}
     zone = level = first_money = last_money = previous_xp = None
     xp_gain, xp_valid, xp_observations = 0, True, 0
     for row in rows:
         if "zone" in row:
             zone = row["zone"]
         kind = row["type"]
+        if kind == "combat_damage":
+            for field in ("damage_dealt", "damage_taken"):
+                if field in row:
+                    damage[field] = damage.get(field, 0) + row[field]
         if kind in count_types:
             counts[count_types[kind]] += 1
         if kind == "combat":
@@ -82,6 +87,7 @@ def session_summary(header, rows):
                 previous_xp = row
             counts["positions"] += int("x" in row and "y" in row)
     stats = dict(counts, duration_seconds=header["duration_seconds"])
+    stats.update(damage)
     if armor:
         stats.update(armor_start=armor[0], armor_final=armor[-1], armor_min=min(armor), armor_max=max(armor))
     if combat_observed:
@@ -169,6 +175,7 @@ def traces(header, rows):
                 recorded_rows=len(rows), trace_schema=2)
     visit = fight = fight_visit = location = None
     quests = {}
+    fights = {}
     recovery = None
     for row in rows:
         stamp, seq, kind = int(row["ts_ns"]), str(row["seq"]), row["type"]
@@ -188,6 +195,7 @@ def traces(header, rows):
             if state in ("entered", "already_active") and fight is None:
                 begin = start if state == "already_active" else stamp
                 fight = span("Combat", "combat/" + seq, begin, end, root, activity="combat", entry=state)
+                fights[row["seq"]] = fight
                 fight_visit = visit
             if fight:
                 owner = fight
@@ -196,6 +204,8 @@ def traces(header, rows):
                     if fight_visit is visit and visit and int(fight["startTimeUnixNano"]) >= int(visit["startTimeUnixNano"]):
                         fight["parentSpanId"] = visit["spanId"]
                     fight = None
+        elif kind in ("combat_vitals", "combat_damage"):
+            owner = fights.get(row["fight_seq"], owner)
         elif kind == "life":
             if row.get("state") == "dead" and recovery is None:
                 recovery = span("Recovery", "recovery/" + seq, stamp, end, root, activity="recovery",
@@ -226,7 +236,11 @@ def traces(header, rows):
                 owner = quests.pop(qid)
                 owner["endTimeUnixNano"] = str(stamp)
                 owner["attributes"] += attributes({"wow.quest_end": "turned_in"})
-        owner.setdefault("events", []).append(trace_event(row))
+        event = trace_event(row)
+        if kind == "combat_damage" and int(event["timeUnixNano"]) > int(owner["endTimeUnixNano"]):
+            event["attributes"] += attributes({"wow.observed_ts": row["ts"]})
+            event["timeUnixNano"] = owner["endTimeUnixNano"]
+        owner.setdefault("events", []).append(event)
 
     if recovery:
         recovery["attributes"] += attributes({"wow.recovery_end": "session_end"})
@@ -258,8 +272,41 @@ def post(endpoint, signal, payload):
                       headers={"Content-Type": "application/json", "Accept": "application/json"})
     with urlopen(request, timeout=45) as reply:
         status = json.loads(reply.read() or b"{}").get("partialSuccess", {})
-    if any(int(status.get(k, 0)) for k in ("rejectedDataPoints", "rejectedSpans")):
+    if any(int(status.get(k, 0)) for k in ("rejectedDataPoints", "rejectedSpans", "rejectedLogRecords")):
         raise ValueError(f"Collector rejected part of the {signal} batch")
+
+
+def deliver_logs(db, path, header, endpoint, cursor):
+    # JSONL files are immutable. The old file reader and this exporter both
+    # checkpoint bytes so the first OTLP batch can start at the cutover offset.
+    if cursor == 0:
+        old = db.execute("SELECT bytes FROM tail WHERE session=?", (path.stem,)).fetchone()
+        cursor = old[0] if old else 0
+    size = path.stat().st_size
+    if cursor < 0 or cursor > size:
+        raise ValueError("Invalid log checkpoint")
+    resource = attributes({"service.name": SERVICE})
+    with path.open("rb") as stream:
+        if cursor:
+            stream.seek(cursor - 1)
+            if stream.read(1) != b"\n":
+                raise ValueError("Log checkpoint is not on a record boundary")
+        while stream.tell() < size:
+            records = []
+            for _ in range(128):
+                line = stream.readline()
+                if not line:
+                    break
+                row = json.loads(line)
+                tags = {k: header[k] for k in ("region", "realm", "character")}
+                tags.update(type=row["type"], session_id=header["session_id"], source="alloyroute-v2")
+                records.append({"timeUnixNano": str(row["ts_ns"]), "attributes": attributes(tags),
+                                "body": {"stringValue": line.decode().rstrip("\r\n")}})
+            post(endpoint, "logs", {"resourceLogs": [{"resource": {"attributes": resource},
+                 "scopeLogs": [{"scope": {"name": SERVICE}, "logRecords": records}]}]})
+            with db:
+                db.execute("INSERT OR REPLACE INTO delivery VALUES (?, 'logs', ?)",
+                           (path.stem, stream.tell() if stream.tell() < size else -1))
 
 
 def deliver(db, path, signal, endpoint):
@@ -272,6 +319,9 @@ def deliver(db, path, signal, endpoint):
     checkpoint = db.execute("SELECT next_batch FROM delivery WHERE session=? AND signal=?", (key, signal)).fetchone()
     start = checkpoint[0] if checkpoint else 0
     if start == -1:
+        return
+    if signal == "logs":
+        deliver_logs(db, path, header, endpoint, start)
         return
     if signal in ("checkpoint_metrics", GROWTH_SIGNAL):
         with db:
@@ -327,7 +377,7 @@ def observe_collector(db, positions, endpoint, folder):
         live = {p.stem for p in folder.glob("*.jsonl")}
         stale = [r for r in db.execute("SELECT session FROM tail") if r[0] not in live]
         db.executemany("DELETE FROM tail WHERE session=?", stale)
-        db.executemany("INSERT OR REPLACE INTO tail VALUES (?,?)",
+        db.executemany("INSERT INTO tail VALUES (?,?) ON CONFLICT(session) DO UPDATE SET bytes=max(tail.bytes,excluded.bytes)",
                        ((key, size) for key, size in offsets if key in live))
         db.execute("INSERT OR REPLACE INTO health VALUES (1,?,?)", (time.time(), ready))
 
@@ -335,9 +385,12 @@ def observe_collector(db, positions, endpoint, folder):
 def scan(db, folder, endpoint):
     delivery_tables(db)
     done = set(db.execute("SELECT session, signal FROM delivery WHERE next_batch=-1"))
+    old_offsets = dict(db.execute("SELECT session, bytes FROM tail"))
     pending = []
     for path in folder.glob("*.jsonl"):
         signals = [s for s in ("checkpoint_metrics", TRACE_SIGNAL) if (path.stem, s) not in done]
+        if (path.stem, "logs") not in done and old_offsets.get(path.stem, -1) != path.stat().st_size:
+            signals.append("logs")
         if (path.stem, "checkpoint_metrics") in done and (path.stem, GROWTH_SIGNAL) not in done:
             signals.append(GROWTH_SIGNAL)
         if not signals:

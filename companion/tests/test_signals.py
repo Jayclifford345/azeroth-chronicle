@@ -1,4 +1,5 @@
 """Exercise the addon, reader and OTLP conversion together."""
+import json
 import sqlite3
 from unittest.mock import patch
 
@@ -92,6 +93,66 @@ class GameplaySignals(Workspace):
         hdr, events = self.capture('function UnitAffectingCombat() return false end; H.slash("start"); H.logout()')
         self.assertEqual(self.points(hdr, events)["wow_addon_session_combat_seconds"]["asInt"], "0")
 
+    def test_fight_samples_local_damage_and_bounded_metric_labels(self):
+        hdr, rows = self.capture("""
+            local sessions = {{sessionID=8}}
+            Enum.DamageMeterType = {DamageDone=0, DamageTaken=7}
+            C_DamageMeter = {
+                GetAvailableCombatSessions=function() return sessions end,
+                GetCombatSessionFromID=function(id, kind)
+                    assert(id == 9)
+                    return {combatSources={{isLocalPlayer=false,totalAmount=999},
+                        {isLocalPlayer=true,totalAmount=kind==0 and 123 or 45}}}
+                end
+            }
+            local guid, name = UnitGUID, UnitName
+            function UnitCanAttack() return true end
+            function UnitGUID(u) if u=="target" then return "Creature-0-1-2-3-77-01" end return guid(u) end
+            function UnitName(u) if u=="target" then return "Wolf" end return name(u) end
+            function UnitHealth(u) if u=="target" then return SECRET end return 88 end
+            function UnitHealthMax(u) return 100 end
+            H.slash("start"); H.fire("PLAYER_REGEN_DISABLED")
+            H.advance(20); sessions[2]={sessionID=9}; H.fire("PLAYER_REGEN_ENABLED")
+            H.fire("PLAYER_REGEN_DISABLED"); H.fire("PLAYER_REGEN_ENABLED")
+            H.advance(2); H.logout()
+        """)
+        vitals = [r for r in rows if r["type"] == "combat_vitals"]
+        self.assertEqual(len(vitals), 2)
+        self.assertEqual((vitals[0]["npc_name"], vitals[0]["npc_id"], vitals[0]["health"]), ("Wolf", 77, 88))
+        self.assertNotIn("target_health", vitals[0])
+        damage, = [r for r in rows if r["type"] == "combat_damage"]
+        self.assertEqual((damage["damage_dealt"], damage["damage_taken"]), (123, 45))
+        point = self.points(hdr, rows)["wow_addon_session_damage_dealt"]
+        self.assertEqual({a["key"] for a in point["attributes"]}, {"character", "realm", "region"})
+        self.assertEqual(point["asInt"], "123")
+        batch, = export_signals.traces(hdr, rows)
+        fights = [s for s in batch["resourceSpans"][0]["scopeSpans"][0]["spans"] if s["name"] == "Combat"]
+        self.assertIn("combat_damage", [e["name"] for e in fights[0]["events"]])
+
+    def test_otlp_logs_resume_after_old_offset_and_acknowledged_batches(self):
+        hdr, rows = self.capture('H.slash("start"); H.advance(2000, function() S.money=S.money+1 end); H.logout()')
+        read_recording.write_sessions(self.tmp, [hdr], rows)
+        path, = self.tmp.glob("*.jsonl")
+        lines = path.read_bytes().splitlines(keepends=True)
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE delivery(session,signal,next_batch, PRIMARY KEY(session,signal))")
+        export_signals.delivery_tables(db)
+        db.execute("INSERT INTO tail VALUES (?,?)", (path.stem, len(lines[0])))
+        with patch.object(export_signals, "post", side_effect=[None, OSError("offline")]) as post:
+            with self.assertRaises(OSError):
+                export_signals.deliver(db, path, "logs", "http://collector")
+            records = post.call_args_list[0].args[-1]["resourceLogs"][0]["scopeLogs"][0]["logRecords"]
+            self.assertEqual(records[0]["body"]["stringValue"], lines[1].decode().rstrip())
+            self.assertEqual(records[0]["timeUnixNano"], json.loads(lines[1])["ts_ns"])
+            failed = post.call_args.args[-1]
+        with patch.object(export_signals, "post") as post:
+            export_signals.deliver(db, path, "logs", "http://collector")
+            self.assertEqual(post.call_args_list[0].args[-1], failed)
+            post.reset_mock()
+            export_signals.deliver(db, path, "logs", "http://collector")
+            post.assert_not_called()
+
     def test_retries_only_unacknowledged_trace_batches(self):
         hdr, events = self.capture("""
             H.slash("start")
@@ -110,8 +171,10 @@ class GameplaySignals(Workspace):
             failed_payload = post.call_args.args[-1]
         with patch.object(export_signals, "post") as post:
             export_signals.scan(db, self.tmp, "http://collector")
-            self.assertEqual([call.args[1] for call in post.call_args_list], ["metrics", "traces"])
-            self.assertEqual(post.call_args.args[-1], failed_payload)
+            self.assertEqual([call.args[1] for call in post.call_args_list[:2]], ["metrics", "traces"])
+            self.assertGreater(len(post.call_args_list), 2)
+            self.assertTrue(all(call.args[1] == "logs" for call in post.call_args_list[2:]))
+            self.assertEqual(post.call_args_list[1].args[-1], failed_payload)
             post.reset_mock()
             export_signals.scan(db, self.tmp, "http://collector")
             post.assert_not_called()

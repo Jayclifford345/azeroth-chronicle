@@ -8,17 +8,14 @@ flowchart TD
     S["Companion simulator with mock WoW APIs"] --> A
     A --> F["Completed per-character SavedVariables"]
     F --> R["Companion validates the save and writes one JSONL file per session"]
-    R --> L["Alloy tails timestamped log entries"]
-    R --> E["Companion builds OpenTelemetry metrics and traces"]
-    L --> LK["Cloud Loki"]
+    R --> E["Companion builds OpenTelemetry logs, metrics and traces"]
+    O --> LK["Cloud Loki"]
     E --> O["Alloy OTLP receiver"]
     O --> M["Cloud Metrics"]
     O --> T["Cloud Tempo"]
     R --> J["Local journal: last read, new rows and known sessions"]
-    L --> P["Alloy file offsets"]
     O --> D["OTLP batch receipts in SQLite"]
     J --> UI["Companion field notes"]
-    P --> UI
     D --> UI
     LK --> G["Grafana dashboard and Explore"]
     M --> G
@@ -74,19 +71,17 @@ The first field identifies starting gear (`b`), an equipment change (`c`), or ef
 }
 ```
 
-**3. Alloy sends the JSON line to Loki.** Alloy uses `ts_ns` as the log timestamp. The sequence offset orders events within the same game-clock second. The local Cloud write token lives in `cloud/.env`. These are the stream labels and structured metadata for the example line.
+**3. The companion sends log records to Alloy at `/v1/logs`.** Each record carries the original JSON line as its string body and its gameplay timestamp in `timeUnixNano`. The resource has `service.name=wow-alloyroute`. Log attributes include region, realm, character, type, source and session ID. Alloy forwards all three signals to the configured Cloud OTLP gateway. Cloud stores logs in Loki with the service name as a stream label and the log attributes as structured metadata.
+
+A log record inside `resourceLogs[].scopeLogs[].logRecords[]` looks like this (body abbreviated).
 
 ```json
 {
-  "stream_labels": {
-    "service_name": "wow-alloyroute", "source": "alloyroute-v2",
-    "region": "eu", "realm": "Fixture", "character": "AlloyGearDemo"
-  },
-  "structured_metadata": {"type": "gear_swap", "session_id": "6ab13b809e37"}
+  "timeUnixNano": "1790000000000000001",
+  "body": {"stringValue": "{\"type\":\"gear_swap\",\"slot\":\"Wrists\"}"},
+  "attributes": [{"key": "type", "value": {"stringValue": "gear_swap"}}]
 }
 ```
-
-This is a decoded view of the Loki entry. Alloy handles batching, compression and the wire format. Item names, IDs, and the character GUID stay in the JSON body. [Alloy pipeline](cloud/config.alloy)
 
 **4. Grafana queries the saved observations.** Choose a region, realm and character. The dashboard reads `gear_start` for the starting slots, `gear_swap` for the change table and `armor` for the chart. Paste a session ID from either table to isolate one recording. Include its start in the time picker to see the opening equipment. The Loki panels read up to 5,000 records per query. For a long history, narrow the date range or select one session.
 
@@ -106,7 +101,8 @@ sequenceDiagram
     participant G as Grafana Cloud
     W->>C: Completed save after reload or logout
     C->>C: Validate footer and publish session JSONL
-    A->>G: Tail JSONL into Loki at original event times
+    C->>A: POST /v1/logs with gameplay timestamps
+    A->>G: Forward logs through OTLP to Cloud Logs
     C->>A: POST /v1/traces with timestamped session spans
     A->>G: Export spans to Tempo
     C->>A: POST /v1/metrics with session gauges
@@ -166,4 +162,4 @@ Journey displays those readings alongside combat, receipts and equipment. A loot
 
 The **Latest save read** card reports local wall-clock time, the character’s gameplay end time and the numbers of new sessions, new events and known sessions. The reader stores this report and session summaries in `exports/.journal.sqlite`. Reopening a save verifies the immutable files and reports zero new records. Older exports acquire summaries on first use. Their source stays unknown until the reader observes the save.
 
-The worker reads Alloy’s file positions from a read-only volume and writes local observations to `exports/.delivery/delivery.sqlite`. A session reaches **Read by Alloy** when the byte offset reaches its file size. Metrics and traces retry outstanding batches and record the OTLP acknowledgement. A lost response can cause a retry. The UI uses these local observations and requires no Cloud read credentials.
+The worker resumes each immutable JSONL file at its acknowledged log byte offset. On upgrade it also reads the previous Alloy file positions and the persisted offsets in the delivery database. Completed legacy files are skipped. New OTLP batches advance their checkpoint only after a successful response. A lost acknowledgement can cause a retry. The journal distinguishes legacy file reads from OTLP acknowledgements.

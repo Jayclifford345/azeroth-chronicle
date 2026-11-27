@@ -34,6 +34,8 @@ def index(db, key, header, rows, origin):
             for field in ("xp", "xp_max", "health", "health_max", "power", "power_max", "power_type", "money_copper"):
                 if field in row:
                     stats[field] = row[field]
+        if row["type"] == "combat_vitals" and row.get("npc_name"):
+            stats["last_hostile_target"] = row["npc_name"]
         if row["type"] == "gear_swap":
             stats["last_swap"] = row["slot"] + " · " + row["item_name"]
         if row["type"] in ("quest_accepted", "quest_turned_in") and row.get("quest_title"):

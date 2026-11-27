@@ -1,11 +1,8 @@
 const el = (id) => document.getElementById(id);
 const fields = [
   "stack_url",
-  "loki_url",
-  "loki_user",
   "otlp_url",
   "otlp_user",
-  "loki_token",
   "otlp_token",
 ];
 let state,
@@ -194,6 +191,8 @@ function renderCharacter(s, last) {
     ["Coin (copper)", v.money_copper],
     ["XP gained", v.xp_gain],
     ["Combat", v.combat_seconds != null ? v.combat_seconds + "s" : null],
+    ["Recorded damage dealt", v.damage_dealt],
+    ["Recorded damage taken", v.damage_taken],
     ["Gear swaps", v.gear_swaps],
     ["Quest turn-ins", v.quest_turn_ins],
   ];
@@ -205,6 +204,7 @@ function renderCharacter(s, last) {
     }
   const notes = node("div", "", "observations");
   for (const [key, label] of [
+    ["last_hostile_target", "Last hostile target in combat"],
     ["last_quest", "Last quest observed"],
     ["last_swap", "Last equipment change"],
   ]) {
@@ -393,10 +393,10 @@ function render(s) {
       node("strong", item.rows + " events"),
       node("small", duration(item.duration_seconds)),
     );
-    const delivered = item.logs_read && item.metrics && item.traces;
+    const delivered = (item.logs || item.logs_read) && item.metrics && item.traces;
     const state = delivered
       ? "Read & acknowledged"
-      : item.metrics_attempt.error || item.traces_attempt.error
+      : item.logs_attempt.error || item.metrics_attempt.error || item.traces_attempt.error
         ? "Retrying"
         : "Delivery pending";
     summary.append(
@@ -428,7 +428,7 @@ function render(s) {
       statsList,
       node(
         "p",
-        "Logs · " + (item.logs_read ? "Read by Alloy" : "Queued for Alloy"),
+        "Logs · " + (item.logs ? "OTLP acknowledged" : item.logs_read ? "Read before OTLP migration" : "Pending"),
       ),
     );
     for (const [signal, name] of [
@@ -567,7 +567,7 @@ el("cloud-form").onsubmit = async (e) => {
     "Cloud settings saved. Collector started.",
     true,
   );
-  el("loki_token").value = el("otlp_token").value = "";
+  el("otlp_token").value = "";
 };
 el("start").onclick = () =>
   act("/start-collector", {}, "Collector started.", true);

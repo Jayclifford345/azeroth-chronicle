@@ -57,10 +57,9 @@ def main():
     if env.exists() or env.is_symlink():
         raise SystemExit(f"Configuration already exists at {env}. Choose a new --env path to rotate credentials.")
     stack = call(api, f"/instances/{args.stack}", token)
-    region, loki_url, loki_user = stack.get("regionSlug"), stack.get("hlInstanceUrl"), stack.get("hlInstanceId")
-    if not (stack.get("id") and region and loki_url and loki_user):
-        raise SystemExit("create_access_policy: the stack response has no Loki instance details.")
-    print(f"Stack {args.stack}: id {stack['id']}, region {region}, Loki {loki_url} user {loki_user}")
+    region = stack.get("regionSlug")
+    if not stack.get("id") or not region:
+        raise SystemExit("The stack response is missing its ID or region.")
 
     scopes = ["logs:write", "metrics:write", "traces:write"]
     realms = [{"type": "stack", "identifier": str(stack["id"]), "labelPolicies": []}]
@@ -87,13 +86,10 @@ def main():
 
     descriptor = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as handle:
-        handle.write(f"GRAFANA_CLOUD_LOKI_URL={loki_url.rstrip('/')}/loki/api/v1/push\n")
-        handle.write(f"GRAFANA_CLOUD_LOKI_USER={loki_user}\n")
         endpoint = args.otlp_endpoint or f"https://otlp-gateway-{region}.{args.domain}/otlp"
         handle.write(f"ALLOYROUTE_STACK_URL=https://{args.stack}.{args.domain}\n")
         handle.write(f"ALLOYROUTE_OTLP_ENDPOINT={endpoint}\nALLOYROUTE_OTLP_USER={stack['id']}\n")
         handle.write(f"ALLOYROUTE_OTLP_TOKEN={created['token']}\n")
-        handle.write(f"ALLOYROUTE_LOKI_TOKEN={created['token']}\n")
     os.chmod(env, 0o600)
     print(f"Wrote {env} (mode 600). The token is stored there only.")
 

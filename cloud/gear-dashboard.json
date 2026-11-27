@@ -59,17 +59,17 @@
           "name": "region",
           "label": "Region",
           "datasource": {
-            "type": "loki",
-            "uid": "${logs}"
+            "type": "prometheus",
+            "uid": "${metrics}"
           },
           "refresh": 1,
           "sort": 1,
           "query": {
-            "type": 1,
-            "label": "region",
-            "stream": "{service_name=\"wow-alloyroute\"}"
+            "qryType": 1,
+            "query": "label_values({__name__=\"wow_addon_session_duration_seconds\"}, region)",
+            "refId": "StandardVariableQuery"
           },
-          "definition": "label_values({service_name=\"wow-alloyroute\"}, region)",
+          "definition": "label_values({__name__=\"wow_addon_session_duration_seconds\"}, region)",
           "current": {}
         },
         {
@@ -77,17 +77,17 @@
           "name": "realm",
           "label": "Realm",
           "datasource": {
-            "type": "loki",
-            "uid": "${logs}"
+            "type": "prometheus",
+            "uid": "${metrics}"
           },
           "refresh": 1,
           "sort": 1,
           "query": {
-            "type": 1,
-            "label": "realm",
-            "stream": "{service_name=\"wow-alloyroute\",region=\"${region}\"}"
+            "qryType": 1,
+            "query": "label_values({__name__=\"wow_addon_session_duration_seconds\",region=\"${region}\"}, realm)",
+            "refId": "StandardVariableQuery"
           },
-          "definition": "label_values({service_name=\"wow-alloyroute\",region=\"${region}\"}, realm)",
+          "definition": "label_values({__name__=\"wow_addon_session_duration_seconds\",region=\"${region}\"}, realm)",
           "current": {}
         },
         {
@@ -95,17 +95,17 @@
           "name": "character",
           "label": "Character",
           "datasource": {
-            "type": "loki",
-            "uid": "${logs}"
+            "type": "prometheus",
+            "uid": "${metrics}"
           },
           "refresh": 1,
           "sort": 1,
           "query": {
-            "type": 1,
-            "label": "character",
-            "stream": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\"}"
+            "qryType": 1,
+            "query": "label_values({__name__=\"wow_addon_session_duration_seconds\",region=\"${region}\",realm=\"${realm}\"}, character)",
+            "refId": "StandardVariableQuery"
           },
-          "definition": "label_values({service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\"}, character)",
+          "definition": "label_values({__name__=\"wow_addon_session_duration_seconds\",region=\"${region}\",realm=\"${realm}\"}, character)",
           "current": {}
         },
         {
@@ -157,7 +157,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=\"armor\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"armor\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000
@@ -249,7 +249,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=\"gear_start\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"gear_start\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000
@@ -335,7 +335,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=\"gear_swap\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"gear_swap\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000
@@ -517,7 +517,7 @@
       {
         "id": 6,
         "title": "Combat and quest journal",
-        "description": "Combat boundaries, quest acceptances and hand-ins in gameplay order. Reward values are reported by the game on turn-in.",
+        "description": "Combat boundaries, observed hostile targets, health samples, player damage totals and quest events in gameplay order. Values appear when the game makes them readable.",
         "type": "table",
         "gridPos": {
           "x": 0,
@@ -552,7 +552,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=~\"combat|quest_accepted|quest_turned_in\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=~\"combat|combat_vitals|combat_damage|quest_accepted|quest_turned_in\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000
@@ -602,6 +602,30 @@
                 {
                   "path": "zone",
                   "alias": "Zone"
+                },
+                {
+                  "path": "health",
+                  "alias": "Player HP"
+                },
+                {
+                  "path": "health_max",
+                  "alias": "Player max HP"
+                },
+                {
+                  "path": "target_health",
+                  "alias": "Target HP"
+                },
+                {
+                  "path": "target_health_max",
+                  "alias": "Target max HP"
+                },
+                {
+                  "path": "damage_dealt",
+                  "alias": "Damage dealt"
+                },
+                {
+                  "path": "damage_taken",
+                  "alias": "Damage taken"
                 }
               ]
             }
@@ -660,7 +684,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=~\"quest_objective|loot_received\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=~\"quest_objective|loot_received\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000
@@ -772,7 +796,7 @@
               "type": "loki",
               "uid": "${logs}"
             },
-            "expr": "{service_name=\"wow-alloyroute\",region=\"${region}\",realm=\"${realm}\",character=\"${character}\"} | type=~\"snapshot|subzone|target|life\" | session_id=~\"${session:raw}\"",
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=~\"snapshot|subzone|target|life\" | session_id=~\"${session:raw}\"",
             "queryType": "range",
             "direction": "forward",
             "maxLines": 5000

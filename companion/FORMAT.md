@@ -39,6 +39,8 @@ Every data row starts with `type|time|seq`. `time` is `GetServerTime()` in Unix 
 | `c` gear swap | `slot\|previous_item_id\|previous_item_name\|item_id\|item_name` | On a changed equipment slot, including removal |
 | `a` armour | `armor` | Effective character-sheet armour at session boundaries and on observed changes |
 | `f` combat | `state\|map_id\|zone\|x\|y` | Since 2.2. Initial readable state is `idle` or `already_active`. `entered` and `left` mark subsequent combat transitions. Map fields are optional. |
+| `v` combat vitals | `fight_seq\|health\|health_max\|npc_id\|npc_name\|target_health\|target_health_max` | Changed samples at combat boundaries and on the ten-second timer. The target is the selected hostile NPC. |
+| `m` combat damage | `fight_seq\|damage_dealt\|damage_taken` | Readable local-player totals from one newly completed Blizzard damage-meter session. Missing totals are unknown. |
 | `z` zone change | `map_id\|zone` | When the map ID or zone text changes, followed by a snapshot. Kept when coordinates are unavailable, for example in an instance |
 | `l` level up | `level` | On `PLAYER_LEVEL_UP`, followed by a snapshot using the event's level and a second snapshot 2 s later |
 | `n` interaction | `interaction\|npc_unit_type\|npc_id\|npc_name` | Once per NPC window. `interaction` is the `Enum.PlayerInteractionType` name, such as `Gossip`, `QuestGiver`, `Merchant` or `Trainer` |
