@@ -30,6 +30,8 @@ def index(db, key, header, rows, origin):
         if field in header:
             stats[field] = header[field]
     for row in rows:
+        if row["type"] == "pet_snapshot":
+            stats["pet"] = {k: v for k, v in row.items() if k.startswith("pet_") or k == "state"}
         if row["type"] == "snapshot":
             for field in ("xp", "xp_max", "health", "health_max", "power", "power_max", "power_type", "money_copper"):
                 if field in row:

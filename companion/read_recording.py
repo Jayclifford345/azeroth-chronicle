@@ -148,6 +148,8 @@ ROWS = {
     "o": ("quest_objective", ("observation", "quest_id", "objective_index", "objective", "fulfilled", "required", "finished")),
     "i": ("loot_received", ("item_id", "item_name", "quantity")),
     "u": ("subzone", ("observation", "subzone")),
+    "p": ("pet_snapshot", ("state", "pet_name", "pet_family", "pet_level", "pet_health", "pet_health_max",
+                           "pet_power_type", "pet_power", "pet_power_max", "pet_armor")),
     "d": ("life", ("observation", "state")),
     "t": ("target", ("observation", "npc_unit_type", "npc_id", "npc_name")),
     "k": ("skill_rank", ("observation", "category", "skill_id", "skill_name", "rank", "max_rank")),
@@ -164,7 +166,7 @@ ROWS = {
     "q": ("quest", ("action", "quest_id", "quest_title", "reward_xp", "reward_copper",
                     "npc_unit_type", "npc_id", "npc_name")),
 }
-TEXT = {"observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
+TEXT = {"pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
         "zone", "interaction", "npc_unit_type", "npc_name", "quest_title", "action", "session_id", "region",
         "state", "format", "type", "slot", "item_name", "previous_item_name"}
 QUEST_ACTIONS = {"accepted", "turned_in"}
@@ -261,6 +263,8 @@ def decode(recording):
         for axis in ("x", "y"):
             if axis in data and not 0 <= data[axis] <= 10000:
                 raise RecordingError(f"{where}: map coordinate out of range.")
+        if kind == "pet_snapshot" and data.get("state") not in {"present", "summoned", "changed", "swapped", "absent"}:
+            raise RecordingError(f"{where}: unknown pet state.")
         if kind == "combat" and data.get("state") not in {"idle", "already_active", "entered", "left"}:
             raise RecordingError(f"{where}: unknown combat state.")
         if kind == "armor" and data.get("armor", -1) < 0:

@@ -250,8 +250,40 @@ local function place()
     return map, zone, x, y
 end
 
+-- Only the player's active pet is sampled. Keep its GUID in memory to detect swaps.
+local function samplePet()
+    local exists = UnitExists("pet")
+    if issecretvalue and issecretvalue(exists) then return end
+    if not exists then
+        local wasPresent = segment.petBody ~= nil
+        segment.petBody, segment.petGUID, segment.petAbsent = nil, nil, true
+        if wasPresent then record("p", "absent", "", "", "", "", "", "", "", "", "") end
+        return
+    end
+    local guid = UnitGUID("pet")
+    if not readable(guid) then guid = nil end
+    local _, powerToken = UnitPowerType("pet")
+    local armorValue
+    if UnitArmor then _, armorValue = UnitArmor("pet") end
+    local family
+    if UnitCreatureFamily then family = UnitCreatureFamily("pet") end
+    local body = table.concat({
+        text(UnitName("pet")), text(family), int(UnitLevel("pet")),
+        int(UnitHealth("pet")), int(UnitHealthMax("pet")), text(powerToken),
+        int(UnitPower("pet")), int(UnitPowerMax("pet")), int(armorValue),
+    }, "|")
+    local state
+    if not segment.petBody then state = segment.petAbsent and "summoned" or "present"
+    elseif guid and segment.petGUID and guid ~= segment.petGUID then state = "swapped"
+    elseif body ~= segment.petBody then state = "changed" end
+    segment.petBody, segment.petGUID, segment.petAbsent = body, guid or segment.petGUID, false
+    if state then record("p", state, body) end
+end
+
 -- One measured snapshot. Unchanged ticks are skipped; forced snapshots are not.
 local function snapshot(force, levelOverride)
+    if not segment then return end
+    samplePet()
     if not segment then return end
     armor(force)
     if not segment then return end
@@ -719,7 +751,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, name in ipairs({
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_RESISTANCES", "UNIT_STATS",
+    "UNIT_PET", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_RESISTANCES", "UNIT_STATS",
     "ADDON_LOADED", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
     "PLAYER_LEVEL_UP", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
     "QUEST_LOG_UPDATE", "SKILL_LINES_CHANGED", "UPDATE_FACTION", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
@@ -787,6 +819,9 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "CHAT_MSG_LOOT" then loot((...), select(11, ...))
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         combat(event == "PLAYER_REGEN_DISABLED", false)
+    elseif event == "UNIT_PET" then
+        local unit = ...
+        if readable(unit) and unit == "player" then samplePet() end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         gearChange(...)
         armor(false)

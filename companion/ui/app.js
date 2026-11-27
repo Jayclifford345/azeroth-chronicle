@@ -212,6 +212,30 @@ function renderCharacter(s, last) {
     if (value) notes.append(node("p", label + " · " + value));
   }
   el("character-sheet").replaceChildren(title, identity, values, notes);
+  if (v.pet) {
+    const pet = v.pet;
+    const section = node("section", "");
+    section.append(node("h3", pet.pet_name ? "Active pet · " + pet.pet_name : "Active pet"));
+    if (pet.state === "absent") {
+      section.append(node("p", "No active pet at the last observation."));
+    } else {
+      const details = node("dl", "", "stat-grid");
+      for (const [label, value] of [
+        ["Family", pet.pet_family],
+        ["Level", pet.pet_level],
+        ["Health", fraction(pet.pet_health, pet.pet_health_max)],
+        [pet.pet_power_type || "Power", fraction(pet.pet_power, pet.pet_power_max)],
+        ["Armour", pet.pet_armor],
+      ]) {
+        if (value == null) continue;
+        const field = node("div", "");
+        field.append(node("dt", label), node("dd", value));
+        details.append(field);
+      }
+      section.append(details);
+    }
+    el("character-sheet").append(section);
+  }
   const portraitKey = [last.key, last.full_name, s.portrait_configured].join(
     "/",
   );

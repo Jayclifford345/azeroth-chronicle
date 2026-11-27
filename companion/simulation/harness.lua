@@ -69,26 +69,37 @@ function GetNormalizedRealmName() return S.realm end
 function GetRealmName() return S.realm end
 function GetRealZoneText() return S.zone or "" end
 function GetMoney() return S.money end
+local function unitStats(unit)
+    if unit == "pet" then return S.pet or {} end
+    return S
+end
 function UnitName(unit)
     if unit == "npc" then return S.npc and S.npc.name end
-    return S.name
+    return unitStats(unit).name
 end
 function UnitGUID(unit)
     if unit == "npc" then return S.npc and S.npc.guid end
-    return S.guid
+    return unitStats(unit).guid
 end
-function UnitExists(unit) return unit == "npc" and S.npc ~= nil end
+function UnitExists(unit)
+    if unit == "pet" then return S.pet ~= nil end
+    return unit == "npc" and S.npc ~= nil
+end
+function UnitCreatureFamily(unit) return unitStats(unit).family end
 function UnitRace() return S.raceName, S.raceFile, S.raceId end
 function UnitClass() return S.className, S.classFile, S.classId end
 function UnitFactionGroup() return S.faction, S.faction end
-function UnitLevel() return S.level end
+function UnitLevel(unit) return unitStats(unit).level end
 function UnitXP() return S.xp end
 function UnitXPMax() return S.xpMax end
-function UnitHealth() return S.hp end
-function UnitHealthMax() return S.hpMax end
-function UnitPowerType() return S.powerType, S.powerToken end
-function UnitPower() return S.power end
-function UnitPowerMax() return S.powerMax end
+function UnitHealth(unit) return unitStats(unit).hp end
+function UnitHealthMax(unit) return unitStats(unit).hpMax end
+function UnitPowerType(unit)
+    local stats = unitStats(unit)
+    return stats.powerType, stats.powerToken
+end
+function UnitPower(unit) return unitStats(unit).power end
+function UnitPowerMax(unit) return unitStats(unit).powerMax end
 function GetQuestID() return S.window and S.window.id or 0 end
 function GetTitleText() return S.window and S.window.title end
 C_QuestLog = { GetTitleForQuestID = function(id) return S.questLog and S.questLog[id] end }

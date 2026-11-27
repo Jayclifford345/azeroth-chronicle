@@ -865,6 +865,122 @@
         "options": {
           "showHeader": true
         }
+      },
+      {
+        "id": 9,
+        "title": "Active pet history",
+        "description": "Changes observed on the selected character’s active pet, at game time. An absent observation marks when the pet unit disappeared.",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 65,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "noValue": "—",
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "Not Found": {
+                    "text": "—"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"pet_snapshot\" | session_id=~\"${session:raw}\"",
+            "queryType": "range",
+            "direction": "forward",
+            "maxLines": 5000
+          }
+        ],
+        "transformations": [
+          {
+            "id": "extractFields",
+            "options": {
+              "source": "body",
+              "format": "json",
+              "replace": true,
+              "keepTime": false,
+              "jsonPaths": [
+                {
+                  "path": "time",
+                  "alias": "Time"
+                },
+                {
+                  "path": "state",
+                  "alias": "Observation"
+                },
+                {
+                  "path": "pet_name",
+                  "alias": "Pet"
+                },
+                {
+                  "path": "pet_family",
+                  "alias": "Family"
+                },
+                {
+                  "path": "pet_level",
+                  "alias": "Level"
+                },
+                {
+                  "path": "pet_health",
+                  "alias": "Health"
+                },
+                {
+                  "path": "pet_health_max",
+                  "alias": "Max health"
+                },
+                {
+                  "path": "pet_power_type",
+                  "alias": "Resource"
+                },
+                {
+                  "path": "pet_power",
+                  "alias": "Power"
+                },
+                {
+                  "path": "pet_power_max",
+                  "alias": "Max power"
+                },
+                {
+                  "path": "pet_armor",
+                  "alias": "Armour"
+                }
+              ]
+            }
+          },
+          {
+            "id": "convertFieldType",
+            "options": {
+              "conversions": [
+                {
+                  "targetField": "Time",
+                  "destinationType": "time"
+                }
+              ]
+            }
+          }
+        ],
+        "options": {
+          "showHeader": true
+        }
       }
     ]
   }

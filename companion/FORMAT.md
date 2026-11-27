@@ -10,6 +10,12 @@ The string holds one or more **sessions**. Each session is a header row, its dat
 
 [`fixtures/undead_warrior.lua`](fixtures/undead_warrior.lua) and [`fixtures/night_elf_druid.lua`](fixtures/night_elf_druid.lua) are complete examples. The matching `.jsonl` files show what `read_recording.py` emits for them. Both were written by the real addon running in `simulation/harness.lua`. The characters, realms and GUIDs are synthetic.
 
+## Active pet observations
+
+`p|unix_seconds|sequence|state|pet_name|pet_family|pet_level|pet_health|pet_health_max|pet_power_type|pet_power|pet_power_max|pet_armor`
+
+Version 2.6 adds this optional row. States are `present` at the first observation, `summoned` after an observed absence, `swapped` for a detected replacement, `changed` for a new reading and `absent` when a previously observed pet disappears. An absent row has empty attribute fields. Pet GUIDs stay in memory. Petless sessions need no extra rows.
+
 ## Session header
 
 ```text

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from test_recording import Workspace, needs_lua, read_recording
 import export_signals
+import journal
 
 
 @needs_lua
@@ -18,6 +19,52 @@ class GameplaySignals(Workspace):
         batch, = export_signals.metrics(hdr, events, 123456789)
         gauges = batch["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
         return {m["name"]: m["gauge"]["dataPoints"][0] for m in gauges}
+
+    def test_active_pet_lifecycle_and_checkpoint(self):
+        hdr, rows = self.capture("""
+            H.slash("start")
+            S.pet = {name="Fern", family="Wolf", guid="Pet-A", level=7, hp=60, hpMax=80,
+                     powerType=2, powerToken="FOCUS", power=15, powerMax=100}
+            function UnitArmor(unit) if unit=="pet" then return 10, 12 end end
+            H.fire("UNIT_PET", "party1")
+            H.advance(1)
+            H.fire("UNIT_PET", "player"); H.fire("UNIT_PET", "player"); H.advance(10)
+            S.pet.hp, S.pet.power = 0, SECRET
+            H.advance(10)
+            S.pet.guid = "Pet-B"; H.fire("UNIT_PET", "player")
+            S.pet = nil; H.fire("UNIT_PET", "player"); H.logout()
+        """)
+        pets = [r for r in rows if r["type"] == "pet_snapshot"]
+        self.assertEqual([r["state"] for r in pets], ["summoned", "changed", "swapped", "absent"])
+        self.assertEqual(pets[0]["ts"], hdr["ts"] + 1)
+        self.assertEqual((pets[0]["pet_health"], pets[0]["pet_health_max"], pets[0]["pet_family"]), (60, 80, "Wolf"))
+        self.assertEqual(pets[1]["pet_health"], 0)
+        self.assertNotIn("pet_power", pets[1])
+        self.assertNotIn("Pet-A", json.dumps(pets))
+        points = self.points(hdr, pets[:-1])
+        for name, expected in (("level", 7), ("health", 0), ("health_max", 80), ("armor", 12), ("power_max", 100)):
+            point = points["wow_addon_checkpoint_pet_" + name]
+            self.assertEqual(point["asInt"], str(expected))
+            self.assertEqual({a["key"] for a in point["attributes"]}, {"character", "realm", "region"})
+        self.assertNotIn("wow_addon_checkpoint_pet_power", points)
+        absent = self.points(hdr, rows)
+        self.assertEqual(absent["wow_addon_checkpoint_pet_present"]["asInt"], "0")
+        self.assertNotIn("wow_addon_checkpoint_pet_health", absent)
+        db = journal.connect(self.tmp)
+        self.addCleanup(db.close)
+        for subset, expected in [(pets[:-1], 0), (pets, None)]:
+            journal.index(db, "key", hdr, subset, None)
+            pet = json.loads(db.execute("SELECT stats FROM entry").fetchone()[0])["pet"]
+            self.assertEqual(pet.get("pet_health"), expected)
+        batch, = export_signals.traces(hdr, rows)
+        spans = batch["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        self.assertEqual(sum(e["name"] == "pet.snapshot" for s in spans for e in s.get("events", [])), 4)
+
+    def test_baseline_with_and_without_pet(self):
+        hdr, rows = self.capture('S.pet={name="Fern", hp=22}; H.slash("start"); H.advance(10); H.logout()')
+        self.assertEqual([r["state"] for r in rows if r["type"] == "pet_snapshot"], ["present"])
+        hdr, rows = self.capture('H.slash("start"); H.advance(10); H.logout()')
+        self.assertFalse(any("checkpoint_pet_" in key for key in self.points(hdr, rows)))
 
     def test_partial_fights_quest_rewards_and_trace_order(self):
         hdr, events = self.capture("""

@@ -138,6 +138,14 @@ This excerpt shows the zone span containing the vest swap in the gear example.
 
 Upgrading rebuilds the activity traces from local JSONL exports with versioned trace IDs. Previous Tempo links remain valid for the stack’s retention period. The dashboard and companion open the new traces. Logs and metrics keep their existing delivery checkpoints.
 
+**Active pets.** A pet change or a ten-second character checkpoint samples the player's active pet. The addon writes a row when the readable attributes or pet identity change. For example, this fictional SavedVariables row reports 54 of 80 health and 30 of 100 focus.
+
+```text
+p|1790000010|7|changed|Fern|Wolf|7|54|80|FOCUS|30|100|12
+```
+
+The companion decodes it into a `pet_snapshot` log and a `pet.snapshot` trace event at gameplay time. The journal displays the latest observation for the selected session. At export, the companion emits `wow_addon_checkpoint_pet_health` and the other available gauges with the same character, realm and region labels as the player's health. A pet disappearing produces a presence gauge of zero. An unavailable health reading stays empty.
+
 **Combat and quests.** Entering or leaving combat creates a `combat` log with the state, game time and available map coordinates. The corresponding trace events are `combat.entered` and `combat.left`. Recording can start during combat or stop before it ends. The exporter counts observed entries and clips observed combat time to the recording. Quest records become `quest.accepted` and `quest.turned_in` trace events, with IDs, titles, NPC details and reported rewards when available. The dashboard’s **Combat and quest journal** puts both activities in gameplay order. Open the session trace to see them alongside `map.position` events. Saved coordinates are in hundredths of a map percent.
 
 The companion writes immutable JSONL files and keeps separate delivery progress for native metrics and traces. Its acknowledgements identify successful requests to the local collector. Grafana queries show what the remote backends actually retained. Logs and traces keep their gameplay timestamps, so their maximum accepted age and retention depend on the stack. [Signal exporter](companion/export_signals.py) · [Alloy configuration](cloud/config.alloy)

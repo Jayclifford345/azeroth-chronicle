@@ -17,7 +17,7 @@ GAUGES = {
     "power": "power", "power_max": "power_max", "money_copper": "money_copper", "armor": "armor",
     "x": "map_x_percent", "y": "map_y_percent",
 }
-SPAN_EVENTS = {"snapshot": "map.position", "armor": "character.armor", "gear_start": "equipment.start",
+SPAN_EVENTS = {"pet_snapshot": "pet.snapshot", "snapshot": "map.position", "armor": "character.armor", "gear_start": "equipment.start",
                "gear_swap": "equipment.change", "level_up": "character.level_up", "zone_change": "zone.change",
                "interaction": "npc.interaction", "quest_accepted": "quest.accepted", "quest_turned_in": "quest.turned_in"}
 IDENTITY = {"session_id", "player_guid", "region", "realm", "character", "type", "time", "ts", "ts_ns", "seq"}
@@ -125,6 +125,12 @@ def metrics(header, rows, timestamp):
             if k in ("power", "power_max") and "power_type" in latest:
                 tags = labels + attributes({"power_type": latest["power_type"]})
             gauge("checkpoint_" + GAUGES[k], latest[k] / 100 if k in ("x", "y") else latest[k], tags)
+    pet = next((r for r in reversed(rows) if r["type"] == "pet_snapshot"), None)
+    if pet:
+        gauge("checkpoint_pet_present", int(pet["state"] != "absent"))
+        for field in ("pet_health", "pet_health_max", "pet_level", "pet_power", "pet_power_max", "pet_armor"):
+            if field in pet:
+                gauge("checkpoint_" + field, pet[field])
     if "armor_final" in stats:
         gauge("checkpoint_armor", stats["armor_final"])
     for name, value in stats.items():
