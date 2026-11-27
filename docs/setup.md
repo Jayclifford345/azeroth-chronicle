@@ -1,0 +1,102 @@
+# Set up Azeroth Chronicle
+
+This walkthrough takes you from a fresh checkout to a saved WoW Forever session on macOS. You can stop after the local journal works. Docker and Grafana Cloud are needed only for Cloud delivery. For an offline trial, skip to [Try a local sample without WoW](#try-a-local-sample-without-wow).
+
+## Install the addon and start the journal
+
+1. Install Python 3.9 or later and locate your WoW installation. The client directory you need is named `_forever_` and contains `Interface` and `WTF` after the game has run.
+2. Clone the repository. If you already have a checkout, open a terminal in that directory and continue with step 3.
+
+   ```sh
+   git clone https://github.com/Jayclifford345/azeroth-chronicle.git
+   cd azeroth-chronicle
+   ```
+
+3. Replace the example path with your actual client directory. Run the installer from the repository root.
+
+   ```sh
+   client="/path/to/World of Warcraft/_forever_"
+   sh companion/install_addon.sh "$client"
+   ```
+
+   Look for `Installed Azeroth Chronicle` and the destination. The in-game name is **Azeroth Chronicle**. The on-disk folder is `Interface/AddOns/AlloyRoute`, which preserves compatibility with existing saves.
+
+4. For a fresh setup, start the journal with private storage outside the checkout. If you are returning to an existing installation, use its original export directory and Cloud settings file. An already running journal is available at the same address.
+
+   ```sh
+   runtime="$HOME/Library/Application Support/Azeroth Chronicle"
+   mkdir -p -m 700 "$runtime"
+   export AZEROTH_CHRONICLE_CLOUD_ENV="$runtime/cloud.env"
+   python3 companion/watch_recordings.py --client "$client" --export-dir "$runtime/exports"
+   ```
+
+5. Open the [companion journal](http://127.0.0.1:8096). Select **Real character**. Under **Settings → Real character**, check the client directory and click **Save capture settings** if you changed it. The default scan interval is five seconds. A saved client setting takes precedence over the command-line default.
+
+## Record the first session
+
+1. Enable **Azeroth Chronicle** on the character selection screen. Enter the world and click **Start recording** or type `/chronicle start`.
+2. Move, complete a quest or change a piece of gear. If you have an active combat pet, the addon samples its name, family, level, health, resource and armour when those values are available.
+3. Click **Save & Reload**. A normal `/reload` or logout also writes the recording. The addon resumes at the next login or reload until you use `/chronicle stop`.
+4. In the journal, choose the character and look under **Latest save read** for a new session. Expand its entry to see duration, gear changes and quest counts. This verifies the local recording even if delivery is pending.
+
+## Connect Grafana Cloud
+
+Start Docker with Compose v2.24.4 or later. In your Grafana Cloud stack’s OpenTelemetry connection details, find the HTTPS OTLP endpoint and numeric instance ID. Create a token scoped to this stack with `logs:write`, `metrics:write` and `traces:write`. All three signals use that token and endpoint.
+
+| Companion field under Settings → Grafana Cloud | Value |
+| --- | --- |
+| Stack URL | The HTTPS address you use to open Grafana. The journal builds dashboard links from this address. |
+| OpenTelemetry endpoint | The gateway URL from the stack, including its final `/otlp`. |
+| OTLP instance ID | The numeric username from the stack’s OpenTelemetry connection details. |
+| Logs, metrics and traces write token | The stack-scoped write token. Enter it directly in the local form. |
+
+Click **Save and start collector**. For an existing configuration, click **Start configured collector**. Once the journal shows **Alloy ready**, expand a session and check its three receipts. Starting the collector sends queued recordings from the configured export directory, including any simulations saved there.
+
+For scripted provisioning, the repository includes a [Cloud access-policy helper](../cloud/create_access_policy.py). Run its `--help` for stack, domain and output options. Use `--env` to target the same private Cloud settings path as the companion.
+
+## Open the dashboards and verify delivery
+
+On macOS with Homebrew, install the Grafana CLI with `brew install grafana/grafana/gcx`. Sign into the intended stack using a Grafana account with dashboard-write access. Run these commands from the repository root. You can reuse an existing context by setting `context` to its name and skipping login.
+
+```sh
+context=chronicle
+gcx login "$context" --cloud --oauth
+gcx --context "$context" dashboards create --api-version dashboard.grafana.app/v1beta1 -f cloud/gear-dashboard.json
+gcx --context "$context" dashboards create --api-version dashboard.grafana.app/v1beta1 -f cloud/progression-dashboard.json
+```
+
+Create each dashboard once. On subsequent runs, open **Azeroth Chronicle · Journey** and **Azeroth Chronicle · Progression** in Grafana. Choose your Cloud Loki, Prometheus and Tempo data sources in the dashboard selectors if their names differ from the defaults.
+
+In the companion, expand the session and click **View session**. Match a recorded event such as a gear swap to the Journey table, then choose **Open trace** to inspect that session’s spans. Check **Armour at export** for a metrics sample when armour was readable. Logs and traces use gameplay time. Checkpoint metrics use export time. **View session** includes both in the time range. These checks verify that the records are queryable in Cloud.
+
+## Restart, upgrade and free space
+
+- **Restart the companion.** Open the checkout, set `client` again, then rerun the launch block in step 4 with the same paths. Leave the terminal running. If your machine already starts the companion as a service, use that service and open the existing journal.
+- **Resume Cloud delivery.** Start Docker and choose **Start configured collector** if the collector is down. Keep the export directory intact, including the session files, journal database and `.delivery/delivery.sqlite`. The companion uses session identities and delivery checkpoints to skip previously acknowledged data.
+- **Upgrade.** Update the checkout, restart the companion and choose **Start configured collector** to rebuild the exporter. Rerun the addon installer and reload the game to load the new recorder.
+- **Free the in-game buffer.** The addon warns at 80% and stops at 4,096 data rows or 1,000,000 bytes. Click **Save & Reload**, check the character’s export and delivery, then choose **Clear…** and confirm. Clearing is manual. Recording continues, and WoW persists the clear on the next reload or logout.
+
+## Try a local sample without WoW
+
+Install Python 3.9 or later and Lua 5.1 or LuaJIT. On macOS with Homebrew, `brew install luajit` supplies the simulator runtime. If you have not cloned the repository yet, use the clone command above. From the repository root, start a second journal in a temporary directory on a free port. The empty client path and separate export folder keep this exercise independent of your real saves.
+
+```sh
+demo=$(mktemp -d)
+AZEROTH_CHRONICLE_CLOUD_ENV="$demo/cloud.env" python3 companion/watch_recordings.py \
+  --port 8097 --client "$demo/client" --export-dir "$demo/exports"
+```
+
+Open the [demo journal](http://127.0.0.1:8097), select **Simulated → Equipment changes → Generate recording**, and inspect the new entry. Starting armour is 42 and final armour is 20. **Forsaken journey** runs three hours of fictional gameplay on a simulated clock. Leave the collector off for this local trial. Stop the demo with Ctrl-C. Both sources exercise the same Lua recorder and companion reader.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| No new session | Confirm **Real character**, the selected client directory and that recording started on that character. Save and reload. From the repo root, `sh companion/find_saves.sh "$client"` lists the addon saves on macOS. |
+| The same save is read again | Already-known sessions are expected. Preserve the session files and delivery database when moving the installation. |
+| Delivery pending or retrying | Expand the session for the affected signal. Check Docker, the destination, endpoint suffix, instance ID and token scopes. The exporter retries pending batches. |
+| Dashboard is empty | Check the stack, data sources, selected character, session and time range. Open the session from the journal to include the export time. |
+| No portrait | Portraits are optional. In **Settings → Battle.net portraits**, enter your application client ID and secret. Select a real character with published media. The companion checks the returned character ID and displays a still portrait when available. |
+| Port 8096 is in use | Open the existing journal first. To run a separate trial, use the isolated demo command above. |
+
+[Architecture and payloads](../ARCHITECTURE.md) · [Save format and offline reader](../companion/FORMAT.md) · [Local profile tracker](local-profile-tracker.md)

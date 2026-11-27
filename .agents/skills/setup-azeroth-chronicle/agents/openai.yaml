@@ -1,0 +1,4 @@
+interface:
+  display_name: "Set up Azeroth Chronicle"
+  short_description: "Install the WoW journal and verify Cloud delivery"
+  default_prompt: "Use $setup-azeroth-chronicle to set up my WoW journal and verify my first recording."
