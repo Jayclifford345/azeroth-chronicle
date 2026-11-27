@@ -1,0 +1,23 @@
+# Decoded recordings and local captures hold real account, realm and character names.
+exports/
+captures/
+*.jsonl
+!companion/fixtures/*.jsonl
+# Grafana Cloud credentials
+cloud/.env
+.env
+
+# Private runtime configuration, captures and credentials
+.env.*
+!.env.example
+.battle-net.json
+.companion.json
+*.sqlite*
+*.db
+*.pem
+*.key
+*.p12
+WTF/
+__pycache__/
+.venv/
+.DS_Store

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Azeroth Chronicle · Companion</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">✥</span> Azeroth Chronicle
+        </div>
+        <nav aria-label="Grafana dashboards">
+          <a id="dashboard" hidden target="_blank" rel="noopener">Journey ↗</a>
+          <a id="progression" hidden target="_blank" rel="noopener"
+            >Progression ↗</a
+          >
+        </nav>
+        <button id="open-settings" class="quiet">Settings</button>
+      </div>
+    </header>
+    <main class="binding">
+      <div class="spread">
+        <section class="leaf frontispiece" aria-labelledby="journal-heading">
+          <div class="running-head">
+            <span>Expedition field notes</span><span aria-hidden="true">✥</span>
+          </div>
+          <h1 id="journal-heading">Explorer’s<br /><em>journal</em></h1>
+          <img
+            class="plate"
+            src="/field-plate.jpg"
+            alt=""
+            width="720"
+            height="480"
+          />
+          <section class="capture" aria-labelledby="source-title">
+            <div class="section-head">
+              <h2 id="source-title">Character saves</h2>
+              <span id="source-status" role="status">Connecting</span>
+            </div>
+            <div class="mode" role="group" aria-label="Recording source">
+              <button id="real" aria-pressed="true">Real character</button
+              ><button id="simulated" aria-pressed="false">Simulated</button>
+            </div>
+            <p id="source-copy"></p>
+            <div id="sim-controls" hidden>
+              <label for="example">Sample session</label
+              ><select id="example">
+                <option value="gear">Equipment changes · 3m 30s</option>
+                <option value="journey">
+                  Forsaken journey · 3 hours
+                </option></select
+              ><button class="primary" id="generate">Generate recording</button>
+            </div>
+            <p id="reader-error" role="status"></p>
+            <div id="notice" role="status"></div>
+          </section>
+        </section>
+        <section class="leaf records" aria-label="Character field notes">
+          <div class="running-head">
+            <span id="entry-date">Field observations</span
+            ><span id="collector"></span>
+          </div>
+          <section class="latest" aria-labelledby="latest-label">
+            <label class="choose" for="character-select"
+              >Character journal<select id="character-select"></select
+            ></label>
+            <h2 id="latest-label">Character sheet</h2>
+            <div id="character-sheet"></div>
+            <figure id="portrait" hidden>
+              <img id="character-image" alt="" />
+              <figcaption>Battle.net character render</figcaption>
+            </figure>
+            <p id="portrait-note" role="status"></p>
+            <h2 class="receipt-heading">Latest save read</h2>
+            <div id="read-report">Waiting for a character save.</div>
+            <figure id="route-view" hidden>
+              <canvas
+                width="500"
+                height="170"
+                aria-label="Path formed by the latest save’s map positions"
+              ></canvas>
+              <figcaption></figcaption>
+            </figure>
+          </section>
+          <section class="ledger">
+            <div class="section-head">
+              <h2>Session ledger</h2>
+              <span id="session-count"></span>
+            </div>
+            <div id="sessions"></div>
+            <p id="empty" hidden>
+              Your first saved session will appear here after a reload or
+              logout.
+            </p>
+            <p class="footnote">
+              Delivery receipts come from your local Alloy collector.
+            </p>
+          </section>
+        </section>
+      </div>
+    </main>
+    <dialog id="settings">
+      <form id="config-form">
+        <div class="dialoghead">
+          <h2>Companion settings</h2>
+          <button type="button" id="close" class="quiet">Close</button>
+        </div>
+        <fieldset>
+          <legend>Real character</legend>
+          <label>WoW client directory<input id="client" required /></label
+          ><label
+            >Scan interval (seconds)<input
+              id="interval"
+              type="number"
+              min="1"
+              max="300"
+              required /></label
+          ><button class="button" type="submit">Save capture settings</button>
+        </fieldset>
+      </form>
+      <form id="battle-form">
+        <fieldset>
+          <legend>Battle.net portraits</legend>
+          <p id="battle-state"></p>
+          <label
+            >Application client ID<input
+              id="battle-id"
+              autocomplete="off"
+              required /></label
+          ><label
+            >Application client secret<input
+              id="battle-secret"
+              type="password"
+              autocomplete="new-password"
+              required /></label
+          ><button>Save portrait credentials</button>
+        </fieldset>
+      </form>
+      <form id="cloud-form">
+        <fieldset>
+          <legend>Grafana Cloud</legend>
+          <label>Stack URL<input id="stack_url" type="url" required /></label
+          ><label
+            >Loki push URL<input id="loki_url" type="url" required
+          /></label>
+          <div class="split">
+            <label>Loki user ID<input id="loki_user" required /></label
+            ><label
+              >Logs write token<input
+                id="loki_token"
+                type="password"
+                autocomplete="new-password"
+            /></label>
+          </div>
+          <label
+            >OpenTelemetry endpoint (ending in /otlp)<input
+              id="otlp_url"
+              type="url"
+              required
+          /></label>
+          <div class="split">
+            <label>OTLP instance ID<input id="otlp_user" required /></label
+            ><label
+              >Metrics and traces write token<input
+                id="otlp_token"
+                type="password"
+                autocomplete="new-password"
+            /></label>
+          </div>
+          <div class="actions">
+            <button class="primary">Save and start collector</button
+            ><button type="button" class="button" id="start">
+              Start configured collector
+            </button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="settings-notice" role="status"></p>
+    </dialog>
+  </body>
+</html>
