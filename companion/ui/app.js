@@ -182,7 +182,8 @@ function renderCharacter(s, last) {
       "identity",
     );
   const values = node("dl", "", "stat-grid");
-  const fraction = (v, m) => (v == null ? null : m != null ? v + " / " + m : v);
+  const fraction = (current, maximum) =>
+    maximum == null ? current : (current ?? "—") + " / " + maximum;
   const pairs = [
     ["Experience", fraction(v.xp, v.xp_max)],
     ["Health", fraction(v.health, v.health_max)],
