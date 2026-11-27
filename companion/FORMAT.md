@@ -16,6 +16,12 @@ The string holds one or more **sessions**. Each session is a header row, its dat
 
 Version 2.6 adds this optional row. States are `present` at the first observation, `summoned` after an observed absence, `swapped` for a detected replacement, `changed` for a new reading and `absent` when a previously observed pet disappears. An absent row has empty attribute fields. Pet GUIDs stay in memory. Petless sessions need no extra rows.
 
+## Player activities
+
+`h|unix_seconds|sequence|activity|spell_id|spell_name|item_id|item_name|quantity|item_match|map_id|zone|x|y`
+
+Since 2.7, `hearthstone` marks the successful standard return spell. `post_hearth_position` is a position check two seconds later if coordinates are readable. Loading screens can delay arrival beyond that check. `craft_cast` marks a successful cast identified by the client as a tradeskill. A separate `craft_result` records the reported output item and quantity. `item_effect` matches a successful player spell against effects from carried or equipped items. A unique item ID is a candidate source. A shared effect leaves the item blank. Items without an observable cast can go unrecorded. Session metrics count each activity separately. Names and IDs stay in log bodies and trace events.
+
 ## Session header
 
 ```text

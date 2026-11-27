@@ -565,6 +565,86 @@ local function loot(message, lineID)
     end
 end
 
+-- Multiple items can cast the same spell. Index distinct carried IDs and report
+-- a candidate only when exactly one item in the last inventory snapshot matches.
+local function indexItemEffects()
+    local effects, seen = {}, {}
+    segment.itemEffects, segment.bagsChanged = effects, false
+    if not (C_Item and C_Item.GetItemSpell) then return end
+    local function add(id)
+        if not readable(id) or id <= 0 or seen[id] then return end
+        seen[id] = true
+        local _, spell = C_Item.GetItemSpell(id)
+        if readable(spell) and spell > 0 then
+            effects[spell] = effects[spell] and 0 or id
+        end
+    end
+    if GetInventoryItemID then
+        for slot = 1, #slots do add(GetInventoryItemID("player", slot)) end
+    end
+    if C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemID then
+        for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
+            local size = C_Container.GetContainerNumSlots(bag)
+            if readable(size) then
+                for slot = 1, size do add(C_Container.GetContainerItemID(bag, slot)) end
+            end
+        end
+    end
+end
+
+local function activity(kind, spell, spellName, item, itemName, quantity, match)
+    local map, zone, x, y = place()
+    if kind == "post_hearth_position" and not (x and y) then return end
+    record("h", kind, int(spell), text(spellName), int(item), text(itemName), int(quantity),
+        match or "", int(map), text(zone), int(x), int(y))
+end
+
+local function playerCast(event, unit, guid, spell)
+    if not readable(unit) or unit ~= "player" or not readable(spell) then return end
+    if event == "UNIT_SPELLCAST_START" then
+        segment.tradeCast = nil
+        if UnitCastingInfo and readable(guid) then
+            local name, _, _, _, _, trade, activeGUID = UnitCastingInfo("player")
+            if readable(trade) and trade and readable(activeGUID) and activeGUID == guid then
+                segment.tradeCast = {guid = guid, name = name}
+            end
+        end
+        return
+    end
+    local trade = segment.tradeCast
+    if readable(guid) and trade and trade.guid == guid then
+        segment.tradeCast = nil
+        activity("craft_cast", spell, trade.name)
+        return
+    end
+    local item = segment.itemEffects and segment.itemEffects[spell]
+    if spell ~= 8690 and item == nil then return end
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
+    if spell == 8690 then
+        activity("hearthstone", spell, readable(name) and name or "Hearthstone")
+        local recording = segment
+        if recording then
+            C_Timer.After(2, function()
+                if segment == recording then activity("post_hearth_position", spell, name) end
+            end)
+        end
+    else
+        local unique = item > 0
+        local itemName = unique and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
+        activity("item_effect", spell, name, unique and item or nil, itemName, nil,
+            unique and "candidate" or "shared")
+    end
+end
+
+local function craftResult(data)
+    if not readable(data) or type(data) ~= "table" then return end
+    local id = data.itemID
+    if not readable(id) or id <= 0 then return end
+    local link = data.hyperlink
+    local name = readable(link) and link:match("%[([^%]]+)%]")
+    activity("craft_result", nil, nil, id, name, data.quantity, "output")
+end
+
 local function start()
     if segment then return say("Already recording.") end
     local saved = AlloyRouteRecording
@@ -607,6 +687,7 @@ local function start()
     AlloyRouteAutoRecord = true
     append(header, false)
     segment = { id = id, seq = 0, count = 0, gear = GetInventoryItemID and gear, retryGear = {}, observations = {} }
+    indexItemEffects()
     segment.meterBaseline = meterSessions()
     lastZone, lastBody, reminder, exportRequested, full = nil, nil, 0, false, false
     for slot, body in ipairs(baseline) do
@@ -623,6 +704,7 @@ local function start()
     if not segment then return end
     timer = C_Timer.NewTicker(TICK_SECONDS, function()
         if not segment then return end
+        if segment.bagsChanged then indexItemEffects() end
         for slot, hasCurrent in pairs(segment.retryGear) do
             gearChange(slot, hasCurrent)
             if not segment then return end
@@ -751,6 +833,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, name in ipairs({
+    "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "TRADE_SKILL_ITEM_CRAFTED_RESULT",
     "UNIT_PET", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_RESISTANCES", "UNIT_STATS",
     "ADDON_LOADED", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
     "PLAYER_LEVEL_UP", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
@@ -816,6 +899,9 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_TARGET_CHANGED" then
         target()
         if segment and segment.inCombat and not segment.sawOpponent then fightVitals() end
+    elseif event == "BAG_UPDATE_DELAYED" then segment.bagsChanged = true
+    elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED" then playerCast(event, ...)
+    elseif event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" then craftResult(...)
     elseif event == "CHAT_MSG_LOOT" then loot((...), select(11, ...))
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         combat(event == "PLAYER_REGEN_DISABLED", false)
@@ -823,6 +909,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local unit = ...
         if readable(unit) and unit == "player" then samplePet() end
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        segment.bagsChanged = true
         gearChange(...)
         armor(false)
     elseif event == "UNIT_RESISTANCES" or event == "UNIT_STATS" then

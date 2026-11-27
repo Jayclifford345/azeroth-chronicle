@@ -143,6 +143,8 @@ def saved_variables(text):
 HEADER = ("format", "session_id", "started", "client_build", "region", "realm", "character",
           "player_guid", "race", "race_id", "class", "class_id", "faction")
 ROWS = {
+    "h": ("player_activity", ("activity", "spell_id", "spell_name", "item_id", "item_name", "quantity",
+                              "item_match", "map_id", "zone", "x", "y")),
     "s": ("snapshot", ("level", "xp", "xp_max", "health", "health_max", "power_type_id", "power_type",
                        "power", "power_max", "money_copper", "map_id", "zone", "x", "y")),
     "o": ("quest_objective", ("observation", "quest_id", "objective_index", "objective", "fulfilled", "required", "finished")),
@@ -166,7 +168,7 @@ ROWS = {
     "q": ("quest", ("action", "quest_id", "quest_title", "reward_xp", "reward_copper",
                     "npc_unit_type", "npc_id", "npc_name")),
 }
-TEXT = {"pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
+TEXT = {"activity", "spell_name", "item_match", "pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
         "zone", "interaction", "npc_unit_type", "npc_name", "quest_title", "action", "session_id", "region",
         "state", "format", "type", "slot", "item_name", "previous_item_name"}
 QUEST_ACTIONS = {"accepted", "turned_in"}
@@ -263,6 +265,8 @@ def decode(recording):
         for axis in ("x", "y"):
             if axis in data and not 0 <= data[axis] <= 10000:
                 raise RecordingError(f"{where}: map coordinate out of range.")
+        if kind == "player_activity" and data.get("activity") not in {"hearthstone", "post_hearth_position", "craft_cast", "craft_result", "item_effect"}:
+            raise RecordingError(f"{where}: unknown player activity.")
         if kind == "pet_snapshot" and data.get("state") not in {"present", "summoned", "changed", "swapped", "absent"}:
             raise RecordingError(f"{where}: unknown pet state.")
         if kind == "combat" and data.get("state") not in {"idle", "already_active", "entered", "left"}:

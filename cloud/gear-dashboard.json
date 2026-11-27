@@ -981,6 +981,126 @@
         "options": {
           "showHeader": true
         }
+      },
+      {
+        "id": 10,
+        "title": "Travel, item effects and crafting",
+        "description": "Successful player casts and reported craft outputs at gameplay time. Candidate items matched the most recent inventory scan. Shared effects have multiple possible sources. The post-hearth point is a position check two seconds after the cast.",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 73,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "noValue": "—",
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "Not Found": {
+                    "text": "—"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "{service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"player_activity\" | session_id=~\"${session:raw}\"",
+            "queryType": "range",
+            "direction": "forward",
+            "maxLines": 5000
+          }
+        ],
+        "transformations": [
+          {
+            "id": "extractFields",
+            "options": {
+              "source": "body",
+              "format": "json",
+              "replace": true,
+              "keepTime": false,
+              "jsonPaths": [
+                {
+                  "path": "time",
+                  "alias": "Time"
+                },
+                {
+                  "path": "activity",
+                  "alias": "Activity"
+                },
+                {
+                  "path": "spell_name",
+                  "alias": "Spell or recipe"
+                },
+                {
+                  "path": "spell_id",
+                  "alias": "Spell ID"
+                },
+                {
+                  "path": "item_match",
+                  "alias": "Item evidence"
+                },
+                {
+                  "path": "item_name",
+                  "alias": "Item"
+                },
+                {
+                  "path": "item_id",
+                  "alias": "Item ID"
+                },
+                {
+                  "path": "quantity",
+                  "alias": "Quantity"
+                },
+                {
+                  "path": "zone",
+                  "alias": "Zone"
+                },
+                {
+                  "path": "map_id",
+                  "alias": "Map ID"
+                },
+                {
+                  "path": "x",
+                  "alias": "Map X (×0.01%)"
+                },
+                {
+                  "path": "y",
+                  "alias": "Map Y (×0.01%)"
+                }
+              ]
+            }
+          },
+          {
+            "id": "convertFieldType",
+            "options": {
+              "conversions": [
+                {
+                  "targetField": "Time",
+                  "destinationType": "time"
+                }
+              ]
+            }
+          }
+        ],
+        "options": {
+          "showHeader": true
+        }
       }
     ]
   }

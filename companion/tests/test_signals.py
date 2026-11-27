@@ -20,6 +20,49 @@ class GameplaySignals(Workspace):
         gauges = batch["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
         return {m["name"]: m["gauge"]["dataPoints"][0] for m in gauges}
 
+    def test_player_activities_and_item_attribution(self):
+        hdr, rows = self.capture("""
+            local items = {101, 101}
+            C_Container = {
+                GetContainerNumSlots=function(bag) return bag == 0 and #items or 0 end,
+                GetContainerItemID=function(_, slot) return items[slot] end,
+            }
+            C_Item = {GetItemSpell=function(id) return "Restore", 900 end,
+                      GetItemNameByID=function(id) return "Test Potion" end}
+            C_Spell = {GetSpellName=function(id) return id == 8690 and "Hearthstone" or "Restore" end}
+            function UnitCastingInfo() return "Linen Bandage", nil, nil, 1, 2, true, "craft" end
+            H.slash("start")
+            H.fire("UNIT_SPELLCAST_START", "player", "cancelled", 8690)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "other", 8690)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", SECRET, SECRET)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "hearth", 8690)
+            S.map, S.zone = 99, "Inn"
+            H.advance(2)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "item", 900)
+            items[2] = 102; H.fire("BAG_UPDATE_DELAYED"); H.advance(10)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "shared", 900)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "irrelevant", 901)
+            H.fire("UNIT_SPELLCAST_START", "player", "craft", 800)
+            H.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "craft", 800)
+            H.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", {itemID=700, quantity=2,
+                    hyperlink="|Hitem:700|h[Test Bandage]|h"})
+            H.logout()
+        """)
+        actions = [r for r in rows if r["type"] == "player_activity"]
+        self.assertEqual([r["activity"] for r in actions],
+                         ["hearthstone", "post_hearth_position", "item_effect", "item_effect", "craft_cast", "craft_result"])
+        self.assertNotEqual(actions[0]["map_id"], actions[1]["map_id"])
+        self.assertEqual((actions[1]["map_id"], actions[1]["zone"]), (99, "Inn"))
+        self.assertEqual((actions[2]["item_match"], actions[2]["item_id"]), ("candidate", 101))
+        self.assertEqual(actions[3]["item_match"], "shared")
+        self.assertNotIn("item_id", actions[3])
+        self.assertEqual(actions[4]["spell_name"], "Linen Bandage")
+        self.assertEqual((actions[5]["item_id"], actions[5]["item_name"], actions[5]["quantity"]), (700, "Test Bandage", 2))
+        self.assertEqual(export_signals.trace_event(actions[0])["name"], "activity.hearthstone")
+        point = self.points(hdr, rows)["wow_addon_session_item_effect_events"]
+        self.assertEqual(point["asInt"], "2")
+        self.assertEqual({v["key"] for v in point["attributes"]}, {"region", "realm", "character"})
+
     def test_active_pet_lifecycle_and_checkpoint(self):
         hdr, rows = self.capture("""
             H.slash("start")

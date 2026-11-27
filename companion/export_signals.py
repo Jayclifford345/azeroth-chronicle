@@ -51,6 +51,9 @@ def session_summary(header, rows):
         if "zone" in row:
             zone = row["zone"]
         kind = row["type"]
+        if kind == "player_activity" and row["activity"] != "post_hearth_position":
+            key = row["activity"] + "_events"
+            counts[key] = counts.get(key, 0) + 1
         if kind == "combat_damage":
             for field in ("damage_dealt", "damage_taken"):
                 if field in row:
@@ -153,7 +156,9 @@ def activity_trace_id(key):
 
 def trace_event(row):
     name = SPAN_EVENTS.get(row["type"], row["type"])
-    if row["type"] == "combat":
+    if row["type"] == "player_activity":
+        name = "activity." + row["activity"]
+    elif row["type"] == "combat":
         name = "combat." + row["state"]
     elif row["type"] == "snapshot" and not {"x", "y"} <= row.keys():
         name = "character.snapshot"
