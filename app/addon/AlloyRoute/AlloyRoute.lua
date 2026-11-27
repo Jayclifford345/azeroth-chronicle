@@ -193,7 +193,7 @@ local function equipped(slot, hasCurrent)
     end
     local link = GetInventoryItemLink("player", slot)
     if not readable(link) then link = "" end
-    local name = link:match("%[(.-)%]") or ("Item #" .. id)
+    local name = link:match("%[([^%]]+)%]") or ("Item #" .. id)
     local guid
     if C_Item and C_Item.GetItemGUID and ItemLocation then
         guid = C_Item.GetItemGUID(ItemLocation:CreateFromEquipmentSlot(slot))

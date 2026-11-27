@@ -270,6 +270,10 @@ def decode(recording):
         if kind == "armor" and data.get("armor", -1) < 0:
             raise RecordingError(f"{where}: expected a nonnegative armour reading.")
         if kind in ("gear_start", "gear_swap"):
+            # Older addons could save a known item ID with an uncached, empty link label.
+            for id_field, name_field in (("item_id", "item_name"), ("previous_item_id", "previous_item_name")):
+                if name_field not in data and data.get(id_field, 0) > 0:
+                    data[name_field] = f"Item #{data[id_field]}"
             if not data.get("slot") or not data.get("item_name") or (kind == "gear_swap" and not data.get("previous_item_name")):
                 raise RecordingError(f"{where}: incomplete equipment entry.")
             if data.get("item_id", 0) < 0 or data.get("previous_item_id", 0) < 0:

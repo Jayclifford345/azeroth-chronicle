@@ -84,6 +84,24 @@ class FixtureTests(Workspace):
         self.assertEqual(swaps, [(60, "Training Vest", "Reinforced Vest"), (180, "Reinforced Vest", "Empty")])
         self.assertEqual([r["armor"] for r in rows if r["type"] == "armor"], [42, 55, 60, 20, 20])
 
+    def test_uncached_equipment_names_in_new_and_existing_saves(self):
+        saved, _ = self.run_scenario("""
+            local id = 1001
+            function GetInventoryItemID(_, slot) if slot == 5 then return id end end
+            function GetInventoryItemTexture() return nil end
+            function GetInventoryItemLink() return "|Hitem:" .. id .. "|h[]|h" end
+            H.slash("start")
+            id = 1002
+            H.fire("PLAYER_EQUIPMENT_CHANGED", 5, true)
+            H.logout()
+        """)
+        recording = read_recording.saved_variables(saved)["AlloyRouteRecording"]
+        self.assertIn("Chest|1001|Item%20%231001|1002|Item%20%231002", recording)
+        legacy = recording.replace("Item%20%231001", "").replace("Item%20%231002", "")
+        self.assertEqual(read_recording.decode(legacy), read_recording.decode(recording))
+        with self.assertRaisesRegex(read_recording.RecordingError, "incomplete equipment entry"):
+            read_recording.decode(legacy.replace("Chest|1001|", "Chest||"))
+
     def test_fixtures_match_the_addon(self):
         # The committed fixtures are what the current addon writes for each scenario.
         for name in ("undead_warrior", "night_elf_druid"):
