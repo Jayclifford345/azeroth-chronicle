@@ -38,6 +38,16 @@ function traceURL(stack, s) {
   url.searchParams.set("panes", JSON.stringify({ trace: pane }));
   return url;
 }
+function adventureURL(stack, page, s) {
+  const url = new URL("/a/grafana-assistant-app/pages/" + page, stack);
+  url.searchParams.set("from", s.ts * 1000);
+  url.searchParams.set("to", Date.parse(s.ended) + 1000);
+  url.searchParams.set("page-character", s.character);
+  url.searchParams.set("page-scope", "sitting:" + s.session_id);
+  if (s.stats.map_id != null) url.searchParams.set("page-map", s.stats.map_id);
+  return url;
+}
+
 function dashboardURL(stack, s) {
   const url = new URL("/d/wow-character-gear", stack);
   if (s) {
@@ -775,6 +785,12 @@ function render(s) {
       actions.append(review);
     }
     if (stack) {
+      if (s.cloud.adventure_page && item.origin === "real" && !item.partial.length &&
+          (item.logs || item.logs_read) && item.metrics && item.traces) {
+        const journal = link(adventureURL(stack, s.cloud.adventure_page, item), "Open in Adventure Journal");
+        journal.prepend(icon("compass"));
+        actions.append(journal);
+      }
       const view = link(dashboardURL(stack, item), "View session");
       view.prepend(icon("compass"));
       actions.append(view);

@@ -63,6 +63,7 @@ def index(db, key, header, rows, origin):
             stats["last_quest"] = row["quest_title"]
 
     positions = [r for r in rows if {"map_id", "x", "y"} <= r.keys()]
+    stats["map_id"] = positions[-1]["map_id"] if positions else None
     if positions:
         last_map = positions[-1]["map_id"]
         run = []
@@ -192,7 +193,8 @@ def gaps(folder, entries, character):
 
 def history(folder, mode="real", selected=None):
     with closing(connect(folder)) as db, db:
-        keys = {key for key, in db.execute("SELECT key FROM entry WHERE json_extract(header,'$.character_key') IS NOT NULL")}
+        keys = {key for key, in db.execute("SELECT key FROM entry WHERE json_extract(header,'$.character_key') IS NOT NULL "
+                                              "AND json_type(stats,'$.map_id') IS NOT NULL")}
         for path in [*folder.glob("*.jsonl"), *(folder / SIMULATED).glob("*.jsonl")]:
             if path.stem in keys:
                 continue

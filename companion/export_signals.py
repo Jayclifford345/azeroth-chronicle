@@ -188,6 +188,8 @@ def trace_event(row):
     elif row["type"] == "snapshot" and not {"x", "y"} <= row.keys():
         name = "character.snapshot"
     fields = {"wow." + k: v for k, v in row.items() if k not in IDENTITY}
+    if row["type"] == "money_change":
+        fields["wow.seq"] = row["seq"]  # expense_confirmed refers back to this debit
     return {"name": name, "timeUnixNano": row["ts_ns"], "attributes": attributes(fields)}
 
 

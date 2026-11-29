@@ -303,6 +303,11 @@ local function place()
     return map, zone, x, y
 end
 
+local function eventPosition()
+    local map, zone, x, y = place()
+    return int(map), text(zone), int(x), int(y)
+end
+
 -- Only the player's active pet is sampled. Keep its GUID in memory to detect swaps.
 local function samplePet()
     local exists = UnitExists("pet")
@@ -596,8 +601,12 @@ local function target()
 end
 
 local function life()
+    if not segment then return end
     local dead = UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")
-    if readable(dead) then observe("d", "life", dead and "dead" or "alive") end
+    if not readable(dead) or segment.lastDead == dead then return end
+    local observation = segment.lastDead == nil and "baseline" or "change"
+    segment.lastDead = dead
+    record("d", observation, dead and "dead" or "alive", eventPosition())
 end
 
 -- Localised self-loot messages confirm receipt. Other players' chat never enters the save.
@@ -699,6 +708,127 @@ local function craftResult(data)
     activity("craft_result", nil, nil, id, name, data.quantity, "output")
 end
 
+-- Prices are quotes until the player takes the action, the wallet is debited
+-- by that exact amount, and the client reports the expected result.
+local function refreshPrices(kind)
+    local prices = {}
+    segment.prices[kind] = prices
+    if kind == "repair" then
+        if GetRepairAllCost then
+            local cost, available = GetRepairAllCost()
+            if readable(available) and available and readable(cost) and cost > 0 then
+                prices[1] = {cost = cost}
+            end
+        end
+        return
+    end
+    local trainer = kind == "training"
+    local count, getCost, getName
+    if trainer then
+        count, getCost, getName = GetNumTrainerServices, GetTrainerServiceCost, GetTrainerServiceInfo
+    else
+        count, getCost, getName = NumTaxiNodes, TaxiNodeCost, TaxiNodeName
+    end
+    if not (count and getCost and getName) then return end
+    local n = count()
+    for index = 1, readable(n) and n or 0 do
+        local cost, name = getCost(index), getName(index)
+        if readable(cost) and cost > 0 and readable(name) then prices[index] = {cost = cost, name = name} end
+    end
+end
+
+local function purchaseRequested(kind, index)
+    if not segment then return end
+    local previous = segment.purchase
+    segment.purchase = nil
+    local quote = readable(index) and segment.prices[kind] and segment.prices[kind][index]
+    if not quote then return end
+    local owner = segment
+    local attempt = {kind = kind, quote = quote}
+    owner.purchase = attempt
+    -- Two overlapping requests cannot safely share one balance change.
+    if previous then attempt.ambiguous = true end
+    C_Timer.After(3, function()
+        if owner ~= segment or owner.purchase ~= attempt then return end
+        owner.purchase = nil
+        if attempt.ambiguous or not attempt.debitSeq then return end
+        local confirmed = attempt.learned
+        if kind == "flight" and UnitOnTaxi then
+            local flying = UnitOnTaxi("player")
+            confirmed = readable(flying) and flying
+        elseif kind == "repair" and GetRepairAllCost and owner.atMerchant then
+            local remaining = GetRepairAllCost()
+            confirmed = readable(remaining) and remaining == 0
+        end
+        if confirmed then
+            record("w", kind, int(quote.cost), int(attempt.debitSeq), text(quote.name))
+        end
+    end)
+end
+
+local function observePurchases()
+    if not hooksecurefunc then return end
+    if BuyTrainerService then
+        hooksecurefunc("BuyTrainerService", function(index) purchaseRequested("training", index) end)
+    end
+    if TakeTaxiNode then
+        hooksecurefunc("TakeTaxiNode", function(index) purchaseRequested("flight", index) end)
+    end
+    if RepairAllItems then
+        hooksecurefunc("RepairAllItems", function(guild)
+            purchaseRequested("repair", (not (issecretvalue and issecretvalue(guild)) and not guild) and 1 or nil)
+        end)
+    end
+end
+
+local function walletChanged()
+    local now = GetMoney()
+    local previous = segment.balance
+    if not readable(now) then
+        segment.balance, segment.purchase = nil, nil
+        return
+    end
+    segment.balance = now
+    if previous == nil or previous == now then return end
+    local delta, attempt = now - previous, segment.purchase
+    if not record("g", int(delta), int(now)) then return end
+    if attempt then
+        if not attempt.debitSeq and delta == -attempt.quote.cost then
+            attempt.debitSeq = segment.seq
+        else
+            attempt.ambiguous = true
+        end
+    end
+end
+
+-- The Legacy reward track is account-wide. A session baseline is an observation,
+-- while the level-change event is evidence of a transition.
+local function legacyTrack()
+    return Constants and Constants.LegacyConsts and Constants.LegacyConsts.LEGACY_REWARD_TRACK_FACTION_ID
+end
+
+local function legacyBaseline()
+    local track = legacyTrack()
+    if not readable(track) or not (C_MajorFactions and C_MajorFactions.GetMajorFactionData) then return end
+    local info = C_MajorFactions.GetMajorFactionData(track)
+    if readable(info) and readable(info.isUnlocked) and info.isUnlocked and readable(info.renownLevel) then
+        record("y", "baseline", int(track), int(info.renownLevel), "")
+    end
+end
+
+local function learned(kind, id, rank)
+    if not readable(id) or type(id) ~= "number" or id <= 0 then return end
+    local key = kind .. "/" .. id .. "/" .. int(rank)
+    if segment.observations[key] then return end
+    segment.observations[key] = true
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    local purchase = segment.purchase
+    if purchase and purchase.kind == "training" and readable(name) and purchase.quote.name == name then
+        purchase.learned = true
+    end
+    record("j", kind, int(id), text(name), int(rank), eventPosition())
+end
+
 local function start()
     if segment then return say("Already recording.") end
     local saved = AlloyRouteRecording
@@ -740,7 +870,8 @@ local function start()
     end
     AlloyRouteAutoRecord = true
     append(header, false)
-    segment = { id = id, seq = 0, count = 0, gear = GetInventoryItemID and gear, retryGear = {}, observations = {} }
+    local cash = GetMoney()
+    segment = { id = id, seq = 0, count = 0, prices = {}, balance = readable(cash) and cash or nil, gear = GetInventoryItemID and gear, retryGear = {}, observations = {} }
     indexItemEffects()
     segment.meterBaseline = meterSessions()
     lastZone, lastBody, reminder, exportRequested, full = nil, nil, 0, false, false
@@ -756,6 +887,7 @@ local function start()
     end
     if not segment then return end
     objectives(); ranks(); reputation(); subzone(); life(); target()
+    if segment then legacyBaseline() end
     if not segment then return end
     timer = C_Timer.NewTicker(TICK_SECONDS, function()
         if not segment then return end
@@ -814,7 +946,7 @@ local function noteNpc(kind)
     local now = GetTime()
     if key == openNpc or (key == lastNpcKey and now - lastNpcAt < 5) then return end
     openNpc, lastNpcKey, lastNpcAt = key, key, now
-    record("n", text(kind), unitType, npcId, name)
+    record("n", text(kind), unitType, npcId, name, eventPosition())
 end
 
 local function rememberQuest()
@@ -834,7 +966,7 @@ local function quest(kind, id, xpReward, moneyReward)
     local questTitle = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
     if not readable(questTitle) or questTitle == "" then questTitle = cached.title end
     record("q", kind, int(id), text(questTitle), int(xpReward), int(moneyReward),
-        cached.unitType or "", cached.npcId or "", cached.name or "")
+        cached.unitType or "", cached.npcId or "", cached.name or "", eventPosition())
 end
 
 -- Removes only the sessions saved before this UI session. Pending rows and
@@ -913,6 +1045,9 @@ end
 
 local events = CreateFrame("Frame")
 for _, name in ipairs({
+    "PLAYER_MONEY", "MERCHANT_SHOW", "MERCHANT_CLOSED", "UPDATE_INVENTORY_DURABILITY",
+    "TRAINER_SHOW", "TRAINER_UPDATE", "TRAINER_CLOSED", "TAXIMAP_OPENED", "TAXIMAP_CLOSED",
+    "LEARNED_SPELL_IN_SKILL_LINE", "NEW_RECIPE_LEARNED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
     "BAG_UPDATE_DELAYED", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED", "TRADE_SKILL_ITEM_CRAFTED_RESULT",
     "UNIT_PET", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "UNIT_RESISTANCES", "UNIT_STATS",
     "ADDON_LOADED", "PLAYER_LOGOUT", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
@@ -928,6 +1063,7 @@ end
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... ~= "AlloyRoute" then return end
+        observePurchases()
         local pos = AlloyRoutePanelPosition
         if type(pos) == "table" and type(pos[1]) == "number" and type(pos[2]) == "number" then
             panel:ClearAllPoints()
@@ -986,7 +1122,32 @@ events:SetScript("OnEvent", function(_, event, ...)
         return
     end
     if not segment then return end
-    if event == "QUEST_LOG_UPDATE" then objectives()
+    if event == "PLAYER_MONEY" then walletChanged()
+    elseif event == "MERCHANT_SHOW" then
+        segment.atMerchant = true
+        refreshPrices("repair")
+    elseif event == "UPDATE_INVENTORY_DURABILITY" and segment.atMerchant then refreshPrices("repair")
+    elseif event == "MERCHANT_CLOSED" then
+        segment.atMerchant, segment.prices.repair = nil, nil
+        if segment.purchase and segment.purchase.kind == "repair" then segment.purchase = nil end
+    elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then refreshPrices("training")
+    elseif event == "TRAINER_CLOSED" then segment.prices.training = nil
+    elseif event == "TAXIMAP_OPENED" then refreshPrices("flight")
+    elseif event == "TAXIMAP_CLOSED" then segment.prices.flight = nil
+    elseif event == "LEARNED_SPELL_IN_SKILL_LINE" then
+        local spell = ...
+        learned("spell", spell)
+    elseif event == "NEW_RECIPE_LEARNED" then
+        local recipe, rank = ...
+        learned("recipe", recipe, rank)
+    elseif event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" then
+        local track, level, previous = ...
+        if readable(track) and track == legacyTrack() and readable(level) and readable(previous)
+                and level ~= previous and segment.legacyLevel ~= level then
+            segment.legacyLevel = level
+            record("y", "change", int(track), int(level), int(previous))
+        end
+    elseif event == "QUEST_LOG_UPDATE" then objectives()
     elseif event == "SKILL_LINES_CHANGED" then ranks()
     elseif event == "UPDATE_FACTION" then reputation()
     elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then subzone()

@@ -11,7 +11,9 @@ globals = {
 
 -- WoW Forever client API read by the addon.
 read_globals = {
-    "CANCEL", "C_Container", "C_DamageMeter", "C_Item", "C_Map", "C_QuestLog", "C_Reputation", "C_SkillInfo",
+    "hooksecurefunc", "BuyTrainerService", "TakeTaxiNode", "RepairAllItems", "GetRepairAllCost",
+    "GetNumTrainerServices", "GetTrainerServiceCost", "GetTrainerServiceInfo", "NumTaxiNodes", "TaxiNodeCost",
+    "TaxiNodeName", "UnitOnTaxi", "Constants", "C_MajorFactions", "CANCEL", "C_Container", "C_DamageMeter", "C_Item", "C_Map", "C_QuestLog", "C_Reputation", "C_SkillInfo",
     "C_Spell", "C_Timer", "C_UI", "CreateFrame", "Enum", "GetBuildInfo", "GetCurrentRegion", "GetInventoryItemID",
     "GetInventoryItemLink", "GetInventoryItemTexture", "GetMoney", "GetNormalizedRealmName",
     "GetNumQuestLeaderBoards", "GetNumQuestLogEntries", "GetQuestID", "GetQuestLogLeaderBoard", "GetQuestLogTitle",

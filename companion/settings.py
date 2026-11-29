@@ -56,7 +56,9 @@ def read_env():
 
 def public_cloud():
     env = read_env()
+    page = env.get("ALLOYROUTE_ADVENTURE_PAGE", "")
     return {**{k: env.get(v, "") for k, v in FIELDS.items()},
+            "adventure_page": page if re.fullmatch(r"[a-zA-Z0-9-]+", page) else "",
             "otlp_token_set": bool(env.get("ALLOYROUTE_OTLP_TOKEN"))}
 
 

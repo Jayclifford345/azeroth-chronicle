@@ -142,7 +142,12 @@ def saved_variables(text):
 
 HEADER = ("format", "session_id", "started", "client_build", "region", "realm", "character",
           "player_guid", "race", "race_id", "class", "class_id", "faction")
+EVENT_POSITION = ("map_id", "zone", "x", "y")
 ROWS = {
+    "g": ("money_change", ("delta_copper", "balance_copper")),
+    "w": ("expense_confirmed", ("expense_kind", "cost_copper", "money_seq", "purchase_name")),
+    "j": ("learned", ("learned_kind", "ability_id", "ability_name", "recipe_rank") + EVENT_POSITION),
+    "y": ("legacy_progress", ("observation", "faction_id", "renown_level", "previous_renown_level")),
     "h": ("player_activity", ("activity", "spell_id", "spell_name", "item_id", "item_name", "quantity",
                               "item_match", "map_id", "zone", "x", "y")),
     "s": ("snapshot", ("level", "xp", "xp_max", "health", "health_max", "power_type_id", "power_type",
@@ -168,7 +173,7 @@ ROWS = {
     "q": ("quest", ("action", "quest_id", "quest_title", "reward_xp", "reward_copper",
                     "npc_unit_type", "npc_id", "npc_name")),
 }
-TEXT = {"activity", "spell_name", "item_match", "pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
+TEXT = {"expense_kind", "purchase_name", "learned_kind", "ability_name", "activity", "spell_name", "item_match", "pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
         "zone", "interaction", "npc_unit_type", "npc_name", "quest_title", "action", "session_id", "region",
         "state", "format", "type", "slot", "item_name", "previous_item_name", "end_reason"}
 QUEST_ACTIONS = {"accepted", "turned_in"}
@@ -361,10 +366,32 @@ def _decode_rows(numbered, recovery):
             session["order_issue"] = True
         session["last_seq"], session["last_time"] = seq, stamp
         session["rows"] += 1
+        # Before 2.9 these deeds had no position suffix.
+        if parts[0] in {"n", "q", "d"} and len(parts) == 3 + len(names) + len(EVENT_POSITION):
+            names = names + EVENT_POSITION
         data = _fields(names, parts[3:], f"{where} ({kind})")
         for axis in ("x", "y"):
             if axis in data and not 0 <= data[axis] <= 10000:
                 raise RecordingError(f"{where}: map coordinate out of range.")
+        if kind == "money_change" and (not data.get("delta_copper") or data.get("balance_copper", -1) < 0):
+            raise RecordingError(f"{where}: invalid wallet change.")
+        if kind == "expense_confirmed" and (data.get("expense_kind") not in {"repair", "training", "flight"}
+                                            or data.get("cost_copper", 0) <= 0 or not 0 < data.get("money_seq", 0) < seq):
+            raise RecordingError(f"{where}: invalid expense or wallet reference.")
+        if kind == "learned":
+            ability = data.pop("learned_kind", None)
+            if ability not in {"spell", "recipe"} or data.get("ability_id", 0) <= 0:
+                raise RecordingError(f"{where}: invalid learned ability.")
+            kind = f"{ability}_learned"
+            data[f"{ability}_id"] = data.pop("ability_id")
+            if "ability_name" in data:
+                data[f"{ability}_name"] = data.pop("ability_name")
+        if kind == "legacy_progress":
+            if (data.get("faction_id", 0) <= 0 or data.get("renown_level", -1) < 0
+                    or data.get("observation") not in {"baseline", "change"}
+                    or (data["observation"] == "change" and data.get("previous_renown_level", -1) < 0)):
+                raise RecordingError(f"{where}: invalid Legacy observation.")
+            data["scope"] = "account"
         if kind == "player_activity" and data.get("activity") not in {"hearthstone", "post_hearth_position", "craft_cast", "craft_result", "item_effect"}:
             raise RecordingError(f"{where}: unknown player activity.")
         if kind == "pet_snapshot" and data.get("state") not in {"present", "summoned", "changed", "swapped", "absent"}:

@@ -22,6 +22,28 @@ Version 2.6 adds this optional row. States are `present` at the first observatio
 
 Since 2.7, `hearthstone` marks the successful standard return spell. `post_hearth_position` is a position check two seconds later if coordinates are readable. Loading screens can delay arrival beyond that check. `craft_cast` marks a successful cast identified by the client as a tradeskill. A separate `craft_result` records the reported output item and quantity. `item_effect` matches a successful player spell against effects from carried or equipped items. A unique item ID is a candidate source. A shared effect leaves the item blank. Items without an observable cast can go unrecorded. Session metrics count each activity separately. Names and IDs stay in log bodies and trace events.
 
+## Journal events in 2.9
+
+Quest acceptance and turn-in (`q`), NPC interaction (`n`) and life state (`d`) now end with `map_id|zone|x|y` sampled when the event fires. Coordinates range from 0 to 10,000. Use the event position when present. Older rows and areas where WoW hides coordinates can use a nearby position sample as an explicitly approximate pin. Only a life-state `change` marks a death or resurrection.
+
+| Wire row after time and sequence | Decoded type | How to use it |
+| --- | --- | --- |
+| `g\|delta_copper\|balance_copper` | `money_change` | Each observed wallet change. Negative means spending, positive means income. |
+| `w\|expense_kind\|cost_copper\|money_seq\|purchase_name` | `expense_confirmed` | Classifies an existing debit. Join `money_seq` to its `seq` within the same character and session. Count the debit once. |
+| `j\|kind\|id\|name\|recipe_rank\|map_id\|zone\|x\|y` | `spell_learned` or `recipe_learned` | Carries `spell_id` or `recipe_id` and the corresponding name if available. Recipe rank is optional. Each learned ID and rank is recorded once per session. |
+| `y\|observation\|faction_id\|renown_level\|previous_renown_level` | `legacy_progress` | Account-wide Forever Legacy reward track. A readable unlocked track gives a baseline. A level-change event gives the old and new levels. Only changes count as milestones. |
+
+The addon observes purchases the player makes. A category requires a quoted price, one matching wallet debit and a second signal within three seconds. For `training` the learned name must match the service, for `flight` the player must be on a taxi, and for `repair` the personal repair bill must reach zero at the same open merchant. Guild repairs, overlapping purchases and ambiguous changes have no attributed expense. A character can have wallet records with no confirmed expenses.
+
+For example, the following two event bodies describe a single 15-copper fare. Shared character, session and time fields are omitted here.
+
+```jsonl
+{"type":"money_change","seq":28,"delta_copper":-15,"balance_copper":985}
+{"type":"expense_confirmed","seq":29,"expense_kind":"flight","cost_copper":15,"money_seq":28,"purchase_name":"Camp"}
+```
+
+These fields travel in the existing OTLP log bodies and trace events. The metric labels stay the same across locations, purchases, abilities and ranks.
+
 ## Session header
 
 ```text
@@ -128,7 +150,7 @@ code = value as 8 lowercase hex digits, zero-padded
 
 ## Reader output
 
-`read_recording.py` emits one JSON object per line: a `session` object for each session, then the events in order. Every event repeats `session_id`, `region`, `realm`, `character` and `player_guid`. Each object has `time` (UTC, ISO 8601), `ts` (Unix seconds) and `ts_ns`, a nanosecond timestamp that adds `seq` so Loki keeps rows in recorded order. Event types are `snapshot`, `zone_change`, `level_up`, `interaction`, `quest_accepted`, `quest_turned_in`, `gear_start`, `gear_swap` `armor` and `combat`. Empty fields are omitted.
+`read_recording.py` emits one JSON object per line: a `session` object for each session, then the events in order. Every event repeats `session_id`, `region`, `realm`, `character` and `player_guid`. Each object has `time` (UTC, ISO 8601), `ts` (Unix seconds) and `ts_ns`, a nanosecond timestamp that adds `seq` so Loki keeps rows in recorded order. Event types include `snapshot`, `zone_change`, `level_up`, `interaction`, `quest_accepted`, `quest_turned_in`, `gear_start`, `gear_swap`, `armor` and `combat`. Empty fields are omitted.
 
 The companion orders recoverable events by the addon's sequence numbers within each closed session. It preserves sequence IDs across gaps. For a repeated ID it keeps the first row in file order. A clock reading outside the session is bounded by its start and end, and a backwards reading takes the previous event’s second. The sequence number orders events within the second. If fewer physical rows survive than the footer declares, recovery requires both the first and final sequence IDs. Missing observations remain gaps. The companion backs up the unmodified save and records the recovery counts before publishing. A different version of an already exported session is backed up for inspection, preserving the existing delivery receipts. A session that still fails validation is skipped: the companion publishes the independently closed sessions before and after it, and the backup's report names the damaged rows. A conflicting or damaged session keeps the journal's clear verdict at **Keep this save**.
 

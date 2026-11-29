@@ -70,6 +70,8 @@ The exporter container runs as your user, with a read-only filesystem. The compa
 
 For scripted provisioning, the repository includes a [Cloud access-policy helper](../cloud/create_access_policy.py). Run its `--help` for stack, domain and output options. Use `--env` to target the same private Cloud settings path as the companion.
 
+To link delivered recordings to your Grafana Assistant Adventure Journal, set `ALLOYROUTE_ADVENTURE_PAGE` in the private Cloud settings file to the slug that follows `/pages/` in its URL. Expand a delivered real session and choose **Open in Adventure Journal**. The link opens the gameplay time range and passes the character, sitting and last recorded map to the page.
+
 ## Open the dashboards and verify delivery
 
 On macOS with Homebrew, install the Grafana CLI with `brew install grafana/grafana/gcx`. Sign into the intended stack using a Grafana account with dashboard-write access. Run these commands from the repository root. You can reuse an existing context by setting `context` to its name and skipping login.
