@@ -596,3 +596,25 @@ input {
   width: 100%;
   object-fit: contain;
 }
+
+.attention,
+.verdict {
+  color: #8f2f1f;
+}
+.verdict.ready {
+  color: #3b5c41;
+}
+#buffer-report meter {
+  width: 100%;
+  height: 10px;
+}
+#buffer-report p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+#buffer-report code {
+  font-size: 12px;
+}
+#retry {
+  margin-right: 10px;
+}

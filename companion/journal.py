@@ -14,6 +14,8 @@ def connect(folder):
     db.execute("CREATE TABLE IF NOT EXISTS entry (key TEXT PRIMARY KEY, header TEXT, stats TEXT, origin TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS latest (id INTEGER PRIMARY KEY, report TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS character_name (character_key TEXT PRIMARY KEY, full_name TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS save_state (path TEXT PRIMARY KEY, character_key TEXT, bytes INTEGER,"
+               " rows INTEGER, sessions TEXT, read_at REAL)")
     return db
 
 
@@ -90,6 +92,27 @@ def note_read(folder, sessions, events, new, origin, directory=None):
                 index(db, key, header, events[offset:offset+header["rows"]], origin)
             offset += header["rows"]
         db.execute("INSERT OR REPLACE INTO latest VALUES (?,?)", (1 if origin == "real" else 2, json.dumps(report)))
+
+
+def note_save(folder, path, size, sessions):
+    """Record what a character's in-game buffer holds, so the journal can say when clearing is safe."""
+    keys = [session_key(h) for h in sessions]
+    owner = character_key(sessions[0]) if sessions else None
+    with closing(connect(folder)) as db, db:
+        db.execute("INSERT INTO save_state VALUES (?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
+                   "character_key=COALESCE(excluded.character_key, save_state.character_key), bytes=excluded.bytes, "
+                   "rows=excluded.rows, sessions=excluded.sessions, read_at=excluded.read_at",
+                   (str(path), owner, size, sum(h["rows"] for h in sessions), json.dumps(keys), time.time()))
+
+
+def saved_buffer(folder, character):
+    """The most recently read save for a character, or None."""
+    with closing(connect(folder)) as db:
+        row = db.execute("SELECT bytes, rows, sessions, read_at FROM save_state WHERE character_key=? "
+                         "ORDER BY read_at DESC LIMIT 1", (character,)).fetchone()
+    if not row:
+        return None
+    return {"bytes": row[0], "rows": row[1], "sessions": json.loads(row[2]), "read_at": row[3]}
 
 
 def history(folder, mode="real", selected=None):

@@ -75,6 +75,8 @@
               <figcaption>Battle.net character render</figcaption>
             </figure>
             <p id="portrait-note" role="status"></p>
+            <h2 class="receipt-heading">In-game recording</h2>
+            <div id="buffer-report">Waiting for a character save.</div>
             <h2 class="receipt-heading">Latest save read</h2>
             <div id="read-report">Waiting for a character save.</div>
             <figure id="route-view" hidden>
@@ -89,7 +91,11 @@
           <section class="ledger">
             <div class="section-head">
               <h2>Session ledger</h2>
-              <span id="session-count"></span>
+              <span
+                ><button type="button" class="quiet" id="retry" hidden>
+                  Retry now</button
+                ><span id="session-count"></span
+              ></span>
             </div>
             <div id="sessions"></div>
             <p id="empty" hidden>
@@ -164,6 +170,8 @@
             <button class="primary">Save and start collector</button
             ><button type="button" class="button" id="start">
               Start configured collector
+            </button><button type="button" class="button" id="test-cloud">
+              Test connection
             </button>
           </div>
         </fieldset>

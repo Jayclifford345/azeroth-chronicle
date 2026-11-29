@@ -52,6 +52,76 @@ function dashboardURL(stack, s) {
   }
   return url;
 }
+const SIGNALS = [
+  ["logs", "Logs"],
+  ["metrics", "Metrics"],
+  ["traces", "Traces"],
+];
+function deliveryState(item) {
+  const attempts = SIGNALS.map(([signal]) => item[signal + "_attempt"]);
+  if ((item.logs || item.logs_read) && item.metrics && item.traces)
+    return "Read & acknowledged";
+  if (attempts.some((a) => a.error && a.permanent)) return "Needs attention";
+  if (attempts.some((a) => a.error)) return "Retrying";
+  return "Delivery pending";
+}
+function signalLabel(item, signal) {
+  const attempt = item[signal + "_attempt"];
+  if (signal === "logs" && !item.logs && item.logs_read)
+    return "Read before OTLP migration";
+  if (item[signal])
+    return (
+      "Acknowledged by Alloy" +
+      (attempt.ack ? " · " + date(attempt.ack * 1000) : "")
+    );
+  if (!attempt.error)
+    return attempt.at ? "Pending · Attempted " + date(attempt.at * 1000) : "Pending";
+  const next = attempt.next_at
+    ? " Next try " + date(attempt.next_at * 1000) + "."
+    : "";
+  return (
+    (attempt.permanent ? "Needs attention · " : "Retrying · ") +
+    attempt.error +
+    " (" +
+    attempt.failures +
+    (attempt.failures === 1 ? " attempt)." : " attempts).") +
+    next
+  );
+}
+function renderBuffer(b) {
+  const box = el("buffer-report");
+  if (!b) {
+    box.textContent = "Waiting for a character save.";
+    return;
+  }
+  const meter = document.createElement("meter");
+  meter.min = 0;
+  meter.max = 100;
+  meter.low = 50;
+  meter.high = 80;
+  meter.optimum = 0;
+  meter.value = b.percent;
+  meter.textContent = b.percent + "%";
+  const usage = node(
+    "p",
+    b.percent +
+      "% full · " +
+      b.rows +
+      " of 4,096 rows · " +
+      Math.round(b.bytes / 1024) +
+      " of 977 kB · " +
+      b.sessions +
+      (b.sessions === 1 ? " saved session" : " saved sessions"),
+  );
+  const verdict = node("p", b.verdict, b.safe ? "verdict ready" : "verdict");
+  if (b.safe)
+    verdict.append(
+      " Type ",
+      node("code", "/chronicle clear confirm"),
+      " or use Clear… in game.",
+    );
+  box.replaceChildren(meter, usage, verdict);
+}
 function node(tag, text, className) {
   const n = document.createElement(tag);
   n.textContent = text;
@@ -162,6 +232,7 @@ function renderCharacter(s, last) {
     picker.dataset.choices = choices;
   }
   picker.value = last?.character_key || "";
+  renderBuffer(s.buffer);
   if (!last) {
     el("character-sheet").textContent = "No recorded character yet.";
     return;
@@ -418,17 +489,21 @@ function render(s) {
       node("strong", item.rows + " events"),
       node("small", duration(item.duration_seconds)),
     );
-    const delivered = (item.logs || item.logs_read) && item.metrics && item.traces;
-    const state = delivered
-      ? "Read & acknowledged"
-      : item.logs_attempt.error || item.metrics_attempt.error || item.traces_attempt.error
-        ? "Retrying"
-        : "Delivery pending";
+    const state = deliveryState(item),
+      delivered = state === "Read & acknowledged";
     summary.append(
       title,
       place,
       counts,
-      node("span", state, delivered ? "receipt ready" : "receipt"),
+      node(
+        "span",
+        state,
+        delivered
+          ? "receipt ready"
+          : state === "Needs attention"
+            ? "receipt attention"
+            : "receipt",
+      ),
     );
     row.append(summary);
     const detail = node("div", "", "entry-body");
@@ -449,37 +524,9 @@ function render(s) {
           (stats.armor_final ?? "—"),
       ].join(" · "),
     );
-    detail.append(
-      statsList,
-      node(
-        "p",
-        "Logs · " + (item.logs ? "OTLP acknowledged" : item.logs_read ? "Read before OTLP migration" : "Pending"),
-      ),
-    );
-    for (const [signal, name] of [
-      ["metrics", "Metrics"],
-      ["traces", "Traces"],
-    ]) {
-      const attempt = item[signal + "_attempt"];
-      const label = item[signal]
-        ? "Acknowledged by Alloy"
-        : attempt.error
-          ? "Retrying · " + attempt.error
-          : "Pending";
-      detail.append(
-        node(
-          "p",
-          name +
-            " · " +
-            label +
-            (attempt.ack
-              ? " · " + date(attempt.ack * 1000)
-              : attempt.at
-                ? " · Attempted " + date(attempt.at * 1000)
-                : ""),
-        ),
-      );
-    }
+    detail.append(statsList);
+    for (const [signal, name] of SIGNALS)
+      detail.append(node("p", name + " · " + signalLabel(item, signal)));
     if (stack) {
       detail.append(link(dashboardURL(stack, item), "View session ↗"));
       if (item.traces)
@@ -506,6 +553,9 @@ function render(s) {
         [activeIndex]?.focus();
   }
   el("session-count").textContent = rows.length + " shown";
+  el("retry").hidden = !s.sessions.some((item) =>
+    SIGNALS.some(([signal]) => !item[signal] && item[signal + "_attempt"].error),
+  );
   el("empty").hidden = !!rows.length;
 }
 async function refresh() {
@@ -520,9 +570,11 @@ async function act(route, data = {}, message = "Saved.", inDialog = false) {
   busy = true;
   const notice = el(inDialog ? "settings-notice" : "notice");
   notice.textContent =
-    route.includes("cloud") || route.includes("collector")
+    route === "/cloud" || route.includes("collector")
       ? "Starting collector…"
-      : "Working…";
+      : route === "/test-cloud"
+        ? "Testing the Cloud connection…"
+        : "Working…";
   try {
     const r = await fetch(route, {
       method: "POST",
@@ -532,7 +584,8 @@ async function act(route, data = {}, message = "Saved.", inDialog = false) {
     const result = await r.json();
     if (!r.ok) throw Error(result.error || "Request failed");
     await refresh();
-    notice.textContent = message;
+    notice.textContent =
+      typeof message === "function" ? message(result) : message;
   } catch (e) {
     notice.textContent = e.message;
   } finally {
@@ -595,7 +648,25 @@ el("cloud-form").onsubmit = async (e) => {
   el("otlp_token").value = "";
 };
 el("start").onclick = () =>
-  act("/start-collector", {}, "Collector started.", true);
+  act(
+    "/start-collector",
+    {},
+    "Collector started. Waiting deliveries are retried now.",
+    true,
+  );
+el("test-cloud").onclick = () =>
+  act(
+    "/test-cloud",
+    {},
+    (r) =>
+      (r.ok ? "Connection works. " : "Connection problem. ") +
+      r.results
+        .map((x) => x.signal[0].toUpperCase() + x.signal.slice(1) + ": " + x.detail)
+        .join(" "),
+    true,
+  );
+el("retry").onclick = () =>
+  act("/retry", {}, "Retrying waiting deliveries on the next pass.");
 async function poll() {
   try {
     await refresh();

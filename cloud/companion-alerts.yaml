@@ -1,0 +1,26 @@
+# Prometheus-format alert rules for the companion's own delivery gauges.
+# Import them in Grafana Cloud under Alerting → Alert rules → Import, or load them with mimirtool.
+# The gauges arrive only while the collector runs, so a stopped collector raises no alert.
+groups:
+  - name: azeroth-chronicle-companion
+    rules:
+      - alert: AzerothChronicleDeliveryNeedsAttention
+        expr: max(wow_companion_blocked_deliveries) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Grafana Cloud refused part of a recorded session.
+          description: >-
+            {{ $value }} session signals were refused, for example because the logs are older than the stack
+            accepts or the token lacks a write scope. Open the companion journal to see the reason.
+      - alert: AzerothChronicleDeliveryStalled
+        expr: max(wow_companion_oldest_pending_seconds) > 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: A recorded session has waited more than an hour for delivery.
+          description: >-
+            The oldest undelivered session was exported {{ $value | humanizeDuration }} ago.
+            The companion keeps retrying. Check the Cloud connection in the journal settings.

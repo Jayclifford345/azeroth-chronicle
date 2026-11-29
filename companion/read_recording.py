@@ -342,7 +342,8 @@ def read_file(path, *, allow_empty=False, recovery=None):
     return read_bytes(Path(path).read_bytes(), allow_empty=allow_empty, recovery=recovery)
 
 
-def read_bytes(raw, *, allow_empty=False, recovery=None):
+def read_bytes(raw, *, allow_empty=False, recovery=None, usage=None):
+    """Decode a save. A dict passed as usage receives the recording's size in bytes."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -352,6 +353,8 @@ def read_bytes(raw, *, allow_empty=False, recovery=None):
     except (RecursionError, TypeError) as exc:
         raise RecordingError("Unsupported SavedVariables table structure.") from exc
     recording = values.get(VARIABLE)
+    if usage is not None:
+        usage["bytes"] = len(recording.encode("utf-8")) if isinstance(recording, str) else 0
     if recording is None:
         if allow_empty:
             return [], []

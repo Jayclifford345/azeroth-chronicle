@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 import sqlite3
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from read_recording import session_key
@@ -278,13 +278,71 @@ def traces(header, rows):
         yield envelope("Spans", spans[offset:offset + 8], header)
 
 
+class Rejected(ValueError):
+    """The collector or Cloud refused data. Resending the same batch will not help."""
+
+
+# Transient failures back off from 10 s to 15 min. A refusal waits six hours, or
+# until the companion asks for a retry after the Cloud settings change.
+RETRY_BASE, RETRY_MAX, ATTENTION_DELAY = 10, 900, 6 * 3600
+RETRY_NOW = "retry-now"
+
+
 def post(endpoint, signal, payload):
     request = Request(endpoint.rstrip("/") + "/v1/" + signal, data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json", "Accept": "application/json"})
     with urlopen(request, timeout=45) as reply:
         status = json.loads(reply.read() or b"{}").get("partialSuccess", {})
     if any(int(status.get(k, 0)) for k in ("rejectedDataPoints", "rejectedSpans", "rejectedLogRecords")):
-        raise ValueError(f"Collector rejected part of the {signal} batch")
+        detail = server_text(status.get("errorMessage", ""))
+        raise Rejected(f"Collector rejected part of the {signal} batch" + (f" · {detail}" if detail else ""))
+
+
+def retry_after(value):
+    try:
+        return max(0, min(int(value), ATTENTION_DELAY))
+    except (TypeError, ValueError):
+        return 0
+
+
+SECRET_LIKE = re.compile(r"glc_[A-Za-z0-9+/=_-]+|(?:Basic|Bearer)\s+\S+|[A-Za-z0-9+/=_-]{32,}")
+
+
+def server_text(text):
+    """A short, single-line excerpt of a collector reply with anything token-like removed."""
+    return SECRET_LIKE.sub("[redacted]", " ".join(str(text).split()))[:300]
+
+
+UNREACHABLE = {"gaierror": "name lookup failed", "ConnectionRefusedError": "connection refused",
+               "TimeoutError": "timed out", "timeout": "timed out", "ConnectionResetError": "connection reset"}
+
+
+def describe(exc):
+    """Return a short reason, whether resending can succeed, and any requested wait.
+
+    Only collector replies and the exporter's own validation messages are kept.
+    Local OS errors keep their type name, as their messages can include private paths.
+    """
+    if isinstance(exc, HTTPError):
+        try:
+            body = exc.read(4000).decode("utf-8", "replace")
+        except (OSError, AttributeError):
+            body = ""
+        try:
+            body = json.loads(body).get("message", body)
+        except (ValueError, AttributeError):
+            pass
+        text = server_text(body)
+        permanent = 400 <= exc.code < 500 and exc.code not in (408, 429)
+        wait = retry_after(exc.headers.get("Retry-After") if exc.headers else None)
+        return f"HTTP {exc.code}" + (f" · {text}" if text else ""), permanent, wait
+    if isinstance(exc, URLError):
+        kind = type(exc.reason).__name__
+        return f"Collector unreachable ({UNREACHABLE.get(kind, kind)})", False, 0
+    if isinstance(exc, OSError):
+        return type(exc).__name__, False, 0
+    # A malformed or inconsistent local export fails the same way on every pass.
+    return f"{type(exc).__name__} · {server_text(exc)}", True, 0
 
 
 def deliver_logs(db, path, header, endpoint, cursor):
@@ -368,6 +426,11 @@ def deliver(db, path, signal, endpoint):
 def delivery_tables(db):
     db.execute("CREATE TABLE IF NOT EXISTS attempt (session TEXT, signal TEXT, at REAL, ack REAL, error TEXT,"
                " PRIMARY KEY(session, signal))")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(attempt)")}
+    for name, kind in (("failures", "INTEGER NOT NULL DEFAULT 0"), ("next_at", "REAL"),
+                       ("permanent", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in columns:
+            db.execute(f"ALTER TABLE attempt ADD COLUMN {name} {kind}")
     db.execute("CREATE TABLE IF NOT EXISTS tail (session TEXT PRIMARY KEY, bytes INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS health (id INTEGER PRIMARY KEY, at REAL, ready INTEGER)")
 
@@ -393,10 +456,20 @@ def observe_collector(db, positions, endpoint, folder):
         db.execute("INSERT OR REPLACE INTO health VALUES (1,?,?)", (time.time(), ready))
 
 
-def scan(db, folder, endpoint):
+def scan(db, folder, endpoint, retry_now=None):
+    """Deliver what is due. Returns the keys that still have undelivered signals."""
     delivery_tables(db)
+    if retry_now is not None and retry_now.exists():
+        with db:
+            db.execute("UPDATE attempt SET next_at=NULL")
+        retry_now.unlink(missing_ok=True)
+        logging.info("Retrying all waiting deliveries now")
     done = set(db.execute("SELECT session, signal FROM delivery WHERE next_batch=-1"))
     old_offsets = dict(db.execute("SELECT session, bytes FROM tail"))
+    previous = {(key, signal): failures for key, signal, failures in
+                db.execute("SELECT session, signal, failures FROM attempt WHERE error IS NOT NULL")}
+    due_at = dict(((key, signal), at) for key, signal, at in
+                  db.execute("SELECT session, signal, next_at FROM attempt WHERE next_at IS NOT NULL"))
     pending = []
     for path in folder.glob("*.jsonl"):
         signals = [s for s in ("checkpoint_metrics", TRACE_SIGNAL) if (path.stem, s) not in done]
@@ -411,21 +484,64 @@ def scan(db, folder, endpoint):
                 pending.append((json.loads(next(stream))["ts"], path, signals))
         except (OSError, ValueError, KeyError, StopIteration) as exc:
             logging.warning("Cannot read %s: %s", path.name, exc)
+    waiting = set()
     for _, path, signals in sorted(pending):
         for signal in signals:
             started = time.time()
+            if due_at.get((path.stem, signal), 0) > started:
+                waiting.add(path.stem)
+                continue
             try:
                 deliver(db, path, signal, endpoint)
                 with db:
-                    db.execute("INSERT OR REPLACE INTO attempt VALUES (?,?,?,?,?)",
-                               (path.stem, signal, started, time.time(), None))
+                    db.execute("INSERT OR REPLACE INTO attempt (session, signal, at, ack, error, failures, next_at, permanent)"
+                               " VALUES (?,?,?,?,NULL,0,NULL,0)", (path.stem, signal, started, time.time()))
                 logging.info("Sent %s for %s", signal, path.name)
             except (OSError, ValueError, KeyError, StopIteration) as exc:
-                reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+                waiting.add(path.stem)
+                reason, permanent, wait = describe(exc)
+                failures = previous.get((path.stem, signal), 0) + 1
+                delay = ATTENTION_DELAY if permanent else min(RETRY_BASE * 2 ** min(failures - 1, 16), RETRY_MAX)
                 with db:
-                    db.execute("INSERT OR REPLACE INTO attempt VALUES (?,?,?,?,?)",
-                               (path.stem, signal, started, None, reason))
-                logging.warning("Retrying %s for %s: %s", signal, path.name, exc)
+                    db.execute("INSERT OR REPLACE INTO attempt (session, signal, at, ack, error, failures, next_at, permanent)"
+                               " VALUES (?,?,?,?,?,?,?,?)",
+                               (path.stem, signal, started, None, reason, failures, started + max(delay, wait), int(permanent)))
+                logging.warning("%s %s for %s after %d attempts: %s", "Holding" if permanent else "Retrying",
+                                signal, path.name, failures, reason)
+    return waiting
+
+
+COMPANION_SERVICE = "wow-alloyroute-companion"
+
+
+def companion_metrics(db, folder, waiting, now=None):
+    """Bounded gauges about the exporter itself, so a Cloud alert can spot a stalled pipeline."""
+    now = time.time() if now is None else now
+    live = {p.stem: p for p in folder.glob("*.jsonl")}
+    retrying = blocked = 0
+    for key, permanent in db.execute("SELECT session, permanent FROM attempt WHERE error IS NOT NULL"):
+        if key in live:
+            blocked += bool(permanent)
+            retrying += not permanent
+    exported = [live[k].stat().st_mtime for k in waiting if k in live]
+    last_ack = db.execute("SELECT MAX(ack) FROM attempt").fetchone()[0]
+    values = {"exported_sessions": len(live), "pending_sessions": len(exported),
+              "retrying_deliveries": retrying, "blocked_deliveries": blocked,
+              "oldest_pending_seconds": int(now - min(exported)) if exported else 0}
+    if last_ack:
+        values["last_ack_timestamp_seconds"] = int(last_ack)
+    stamp = str(int(now) * 10**9)
+    measures = [{"name": "wow_companion_" + name, "gauge": {"dataPoints": [{"timeUnixNano": stamp, "asInt": str(value)}]}}
+                for name, value in values.items()]
+    return {"resourceMetrics": [{"resource": {"attributes": attributes({"service.name": COMPANION_SERVICE})},
+             "scopeMetrics": [{"scope": {"name": COMPANION_SERVICE}, "metrics": measures}]}]}
+
+
+def report_health(db, folder, endpoint, waiting):
+    try:
+        post(endpoint, "metrics", companion_metrics(db, folder, waiting))
+    except (OSError, ValueError) as exc:
+        logging.debug("Companion health metrics not sent: %s", exc)
 
 
 if __name__ == "__main__":
@@ -435,7 +551,13 @@ if __name__ == "__main__":
                " PRIMARY KEY(session, signal))")
     db.execute("CREATE TABLE IF NOT EXISTS checkpoint (session TEXT PRIMARY KEY, stamp INTEGER)")
     delivery_tables(db)
+    reported = 0
+    heartbeat = Path("/tmp/heartbeat")
     while True:
         observe_collector(db, Path("/alloy-data/loki.source.file.recordings/positions.yml"), "http://alloy:12345/-/ready", Path("/exports"))
-        scan(db, Path("/exports"), "http://alloy:4318")
+        waiting = scan(db, Path("/exports"), "http://alloy:4318", Path("/state") / RETRY_NOW)
+        if time.time() - reported >= 60:
+            report_health(db, Path("/exports"), "http://alloy:4318", waiting)
+            reported = time.time()
+        heartbeat.touch()
         time.sleep(10)

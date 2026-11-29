@@ -22,6 +22,22 @@ services:
       args:
         PYTHON_VERSION: ${PYTHON_VERSION:-3.11-slim}
     restart: unless-stopped
+    # The companion passes your user and group IDs. Files in .delivery must be writable by them.
+    user: "${CHRONICLE_UID:-65532}:${CHRONICLE_GID:-65532}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The exporter touches this file after every delivery pass.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/heartbeat') > 120)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     volumes:
       - ${ALLOYROUTE_EXPORT_DIR:-../exports}:/exports:ro
       - ${ALLOYROUTE_EXPORT_DIR:-../exports}/.delivery:/state

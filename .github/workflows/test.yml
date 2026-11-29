@@ -12,9 +12,13 @@ jobs:
       - name: Install Lua and tracker dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y lua5.1
+          sudo apt-get install -y lua5.1 lua-check
           python3 -m venv "$RUNNER_TEMP/chronicle-venv"
           "$RUNNER_TEMP/chronicle-venv/bin/pip" install -r app/requirements.txt
+      - name: Lint addon
+        run: luacheck app/addon/AlloyRoute/AlloyRoute.lua
+      - name: Check shell scripts
+        run: for script in companion/*.sh; do sh -n "$script"; done
       - name: Test addon and companion
         run: python3 -m unittest discover -s companion/tests
       - name: Test tracker

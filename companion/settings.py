@@ -1,4 +1,5 @@
 """Local companion configuration. Cloud write tokens never leave this module via the UI."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CLOUD = ROOT / "cloud"
@@ -30,10 +33,25 @@ def load_settings(folder, client):
     return config
 
 
+def env_line(line):
+    """Parse KEY=value as Compose does for simple values: optional export prefix and matching quotes."""
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    key, _, value = line.partition("=")
+    key = key.strip()
+    if key.startswith("export "):
+        key = key[len("export "):].strip()
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    return key, value
+
+
 def read_env():
     if not ENV.exists():
         return {}
-    return dict(line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line and not line.startswith("#"))
+    return dict(item for item in map(env_line, ENV.read_text().splitlines()) if item)
 
 
 def public_cloud():
@@ -70,9 +88,19 @@ def configure_cloud(data):
     # Keep unrelated Compose settings and comments intact.
     lines = ENV.read_text().splitlines() if ENV.exists() else []
     replaced = updates.keys() | LEGACY_FIELDS
-    lines = [line for line in lines if line.partition("=")[0] not in replaced]
+    lines = [line for line in lines if (env_line(line) or ("",))[0] not in replaced]
     lines.extend(f"{key}={value}" for key, value in updates.items())
     save_private(ENV, "\n".join(lines) + "\n")
+
+
+RETRY_NOW = "retry-now"  # Read and removed by export_signals.scan in the collector.
+
+
+def request_retry(folder):
+    """Ask the exporter to resend waiting batches on its next pass instead of after its backoff."""
+    state = folder / ".delivery"
+    state.mkdir(mode=0o700, exist_ok=True)
+    (state / RETRY_NOW).touch()
 
 
 def start_collector(folder):
@@ -81,8 +109,44 @@ def start_collector(folder):
     docker = shutil.which("docker")
     if not docker:
         raise ValueError("Install and start Docker to run the collector.")
+    # Create the state folder as this user so the unprivileged exporter can write to it.
+    request_retry(folder)
     cmd = [docker, "compose", "-p", "wow-route-cloud", "--env-file", str(ENV),
            "-f", str(CLOUD / "docker-compose.yml"), "up", "-d", "--build"]
-    proc = subprocess.run(cmd, capture_output=True, timeout=180, env={**os.environ, "ALLOYROUTE_EXPORT_DIR": str(folder), "AZEROTH_CHRONICLE_CLOUD_ENV": str(ENV)})
+    env = {**os.environ, "ALLOYROUTE_EXPORT_DIR": str(folder), "AZEROTH_CHRONICLE_CLOUD_ENV": str(ENV),
+           "CHRONICLE_UID": str(os.getuid()), "CHRONICLE_GID": str(os.getgid())}
+    proc = subprocess.run(cmd, capture_output=True, timeout=180, env=env)
     if proc.returncode:
         raise ValueError("Docker could not start the collector. Check that Docker is running and the ports are free.")
+
+
+CLOUD_ERRORS = {401: "Token or instance ID rejected.", 403: "The token lacks {signal}:write for this stack.",
+                404: "Endpoint not found. Check that it ends in /otlp."}
+
+
+def test_cloud(opener=urlopen):
+    """Send an empty batch of each signal straight to the saved Cloud endpoint. Nothing is stored."""
+    env = read_env()
+    endpoint, user, token = (env.get(k, "") for k in ("ALLOYROUTE_OTLP_ENDPOINT", "ALLOYROUTE_OTLP_USER",
+                                                       "ALLOYROUTE_OTLP_TOKEN"))
+    if not (endpoint and user and token):
+        raise ValueError("Save Cloud settings before testing the connection.")
+    endpoint = https_url(endpoint)
+    auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
+    results = []
+    for signal, body in (("logs", {"resourceLogs": []}), ("metrics", {"resourceMetrics": []}),
+                         ("traces", {"resourceSpans": []})):
+        request = Request(f"{endpoint}/v1/{signal}", data=json.dumps(body).encode(), method="POST",
+                          headers={"Content-Type": "application/json", "Authorization": auth})
+        try:
+            with opener(request, timeout=10) as reply:
+                ok, detail = True, f"Accepted (HTTP {reply.status})."
+        except HTTPError as exc:
+            # A 400 is a refusal of the empty batch after the credentials were checked.
+            ok = exc.code == 400
+            detail = ("Credentials accepted." if ok else
+                      CLOUD_ERRORS.get(exc.code, f"HTTP {exc.code}.").format(signal=signal))
+        except (URLError, OSError) as exc:
+            ok, detail = False, f"Unreachable: {getattr(exc, 'reason', exc)}."
+        results.append({"signal": signal, "ok": ok, "detail": detail})
+    return {"ok": all(r["ok"] for r in results), "results": results}

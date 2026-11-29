@@ -104,7 +104,12 @@ class DeliveryJournal(Workspace):
         self.assertEqual(row["metrics_attempt"]["error"], "OSError")
         self.assertEqual(app.status()["collector"], "Alloy offline")
         with patch.object(export_signals, "post") as post:
+            # A failed signal waits out its backoff unless the companion asks for a retry.
             export_signals.scan(db, folder, "http://alloy")
+            post.assert_not_called()
+            (state / "retry-now").touch()
+            export_signals.scan(db, folder, "http://alloy", state / "retry-now")
+            self.assertFalse((state / "retry-now").exists())
             self.assertTrue(app.status()["sessions"][0]["metrics"])
             post.reset_mock()
             export_signals.scan(db, folder, "http://alloy")

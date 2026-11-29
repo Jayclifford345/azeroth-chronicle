@@ -6,4 +6,6 @@ RUN apt-get update && apt-get install -y --only-upgrade libzstd1 && rm -rf /var/
     && rm -rf /usr/local/lib/python*/ensurepip
 WORKDIR /companion
 COPY read_recording.py export_signals.py ./
+# Compose runs the exporter as the host user so it can write the delivery state it shares.
+USER 65532:65532
 CMD ["python", "-B", "export_signals.py"]

@@ -30,6 +30,14 @@ This walkthrough takes you from a fresh checkout to a saved WoW Forever session 
    python3 companion/watch_recordings.py --client "$client" --export-dir "$runtime/exports"
    ```
 
+   To start the journal at every login instead of keeping a terminal open, install the macOS login item. Use the same client path. It runs the command above, restarts the journal if it stops, and writes its output to `companion.log` in the same private folder. Remove it with `sh companion/install_service.sh --uninstall`.
+
+   ```sh
+   sh companion/install_service.sh --client "$client"
+   ```
+
+   If the journal then finds no saves on an external drive, open **System Settings → Privacy & Security → Files and Folders**. Allow the Python interpreter named in `~/Library/LaunchAgents/com.azeroth-chronicle.companion.plist` to access removable volumes.
+
 5. Open the [companion journal](http://127.0.0.1:8096). Select **Real character**. Under **Settings → Real character**, check the client directory and click **Save capture settings** if you changed it. The default scan interval is five seconds. A saved client setting takes precedence over the command-line default.
 
 ## Record the first session
@@ -50,7 +58,13 @@ Start Docker with Compose v2.24.4 or later. In your Grafana Cloud stack’s Open
 | OTLP instance ID | The numeric username from the stack’s OpenTelemetry connection details. |
 | Logs, metrics and traces write token | The stack-scoped write token. Enter it directly in the local form. |
 
-Click **Save and start collector**. For an existing configuration, click **Start configured collector**. Once the journal shows **Alloy ready**, expand a session and check its three receipts. Starting the collector sends queued recordings from the configured export directory, including any simulations saved there.
+Click **Test connection** to send an empty batch of each signal straight to the saved endpoint. The result names any signal whose token, scope or endpoint is wrong. Nothing is stored. Then click **Save and start collector**. For an existing configuration, click **Start configured collector**. Once the journal shows **Alloy ready**, expand a session and check its three receipts. Starting the collector sends queued recordings from the configured export directory, including any simulations saved there.
+
+If a delivery fails, the exporter waits 10 seconds before resending, doubling up to 15 minutes. When Grafana Cloud or Alloy refuses a batch, for example because the logs are older than the stack accepts or the token lacks a scope, the session shows **Needs attention** with the reply. The exporter then waits six hours before resending. After you fix the cause, **Start configured collector** and **Retry now** in the session ledger resend straight away.
+
+The exporter also sends its own `wow_companion_*` gauges once a minute: exported and pending sessions, retrying and refused deliveries, and the age of the oldest pending session. To be alerted when delivery stalls, import [`cloud/companion-alerts.yaml`](../cloud/companion-alerts.yaml) under **Alerting → Alert rules**.
+
+The exporter container runs as your user, with a read-only filesystem. The companion passes your user and group IDs when it starts the collector. If you start the Compose project yourself on Linux, export `CHRONICLE_UID=$(id -u)` and `CHRONICLE_GID=$(id -g)` first. Make sure your user owns `.delivery` in the export directory.
 
 For scripted provisioning, the repository includes a [Cloud access-policy helper](../cloud/create_access_policy.py). Run its `--help` for stack, domain and output options. Use `--env` to target the same private Cloud settings path as the companion.
 
@@ -67,14 +81,14 @@ gcx --context "$context" dashboards create --api-version dashboard.grafana.app/v
 
 Create each dashboard once. On subsequent runs, open **Azeroth Chronicle · Journey** and **Azeroth Chronicle · Progression** in Grafana. Choose your Cloud Loki, Prometheus and Tempo data sources in the dashboard selectors if their names differ from the defaults.
 
-In the companion, expand the session and click **View session**. Match a recorded event such as a gear swap to the Journey table, then choose **Open trace** to inspect that session’s spans. Check **Armour at export** for a metrics sample when armour was readable. Logs and traces use gameplay time. Checkpoint metrics use export time. **View session** includes both in the time range. These checks verify that the records are queryable in Cloud.
+In the companion, expand the session and click **View session**. Match a recorded event such as a gear swap to the Journey table, then choose **Open trace** to inspect that session’s spans. Check **Armour at export** for a metrics sample when armour was readable. Logs and traces use gameplay time. Checkpoint metrics use export time. The gameplay-time charts for health, resources, experience, copper, pet health and combat damage read the logs, so they follow play even after a backlog is exported at once. The **Journey** and **Progression** links at the top of each dashboard keep the selected character and time range. **View session** includes both in the time range. These checks verify that the records are queryable in Cloud.
 
 ## Restart, upgrade and free space
 
 - **Restart the companion.** Open the checkout, set `client` again, then rerun the launch block in step 4 with the same paths. Leave the terminal running. If your machine already starts the companion as a service, use that service and open the existing journal.
 - **Resume Cloud delivery.** Start Docker and choose **Start configured collector** if the collector is down. Keep the export directory intact, including the session files, journal database and `.delivery/delivery.sqlite`. The companion uses session identities and delivery checkpoints to skip previously acknowledged data.
 - **Upgrade.** Update the checkout, restart the companion and choose **Start configured collector** to rebuild the exporter. Rerun the addon installer and reload the game to load the new recorder.
-- **Free the in-game buffer.** The addon warns at 80% and stops at 4,096 data rows or 1,000,000 bytes. Click **Save & Reload**, check the character’s export and delivery, then choose **Clear…** and confirm. Clearing is manual. Recording continues, and WoW persists the clear on the next reload or logout.
+- **Free the in-game buffer.** The addon warns at 80% and stops at 4,096 data rows or 1,000,000 bytes. Click **Save & Reload**. Under **In-game recording**, the journal shows how full the character’s save is and whether every saved session has been exported and delivered. When it says you can clear, choose **Clear…** in game and confirm. Clearing is manual. Recording continues, and WoW persists the clear on the next reload or logout.
 
 ## Try a local sample without WoW
 
@@ -106,7 +120,8 @@ If validation still fails, the command reports the reason. An incomplete file ma
 | --- | --- |
 | No new session | Confirm **Real character**, the selected client directory and that recording started on that character. Save and reload. From the repo root, `sh companion/find_saves.sh "$client"` lists the addon saves on macOS. |
 | The same save is read again | Already-known sessions are expected. Preserve the session files and delivery database when moving the installation. |
-| Delivery pending or retrying | Expand the session for the affected signal. Check Docker, the destination, endpoint suffix, instance ID and token scopes. The exporter retries pending batches. |
+| Delivery pending or retrying | Expand the session for the affected signal to see the reply and next attempt. Run **Test connection** in Cloud settings. Check Docker, the endpoint suffix, instance ID and token scopes. |
+| Needs attention | Grafana Cloud or Alloy refused the batch. Logs older than the stack’s ingestion limit can’t be sent. Fix the cause, then click **Retry now**. |
 | Dashboard is empty | Check the stack, data sources, selected character, session and time range. Open the session from the journal to include the export time. |
 | No portrait | Portraits are optional. In **Settings → Battle.net portraits**, enter your application client ID and secret. Select a real character with published media. The companion checks the returned character ID and displays a still portrait when available. |
 | Port 8096 is in use | Open the existing journal first. To run a separate trial, use the isolated demo command above. |

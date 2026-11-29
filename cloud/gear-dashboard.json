@@ -224,13 +224,472 @@
         }
       },
       {
+        "id": 11,
+        "type": "timeseries",
+        "title": "Health and resource over gameplay time",
+        "description": "Player health and power from snapshots, at game time. Restricted readings leave a gap. The power type follows the character's current form.",
+        "gridPos": {
+          "x": 0,
+          "y": 9,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "line",
+              "lineInterpolation": "stepAfter",
+              "showPoints": "always",
+              "pointSize": 4,
+              "fillOpacity": 0,
+              "spanNulls": 900000
+            },
+            "min": 0
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "A"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "left"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Health"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "B"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "left"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Health"
+                },
+                {
+                  "id": "custom.lineStyle",
+                  "value": {
+                    "fill": "dash",
+                    "dash": [
+                      10,
+                      10
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "C"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Power"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "D"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Power"
+                },
+                {
+                  "id": "custom.lineStyle",
+                  "value": {
+                    "fill": "dash",
+                    "dash": [
+                      10,
+                      10
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json health=\"health\" | health != \"\" | unwrap health | __error__=\"\" [$__auto]))",
+            "legendFormat": "Health",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "B",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json health_max=\"health_max\" | health_max != \"\" | unwrap health_max | __error__=\"\" [$__auto]))",
+            "legendFormat": "Max health",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "C",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json power=\"power\" | power != \"\" | unwrap power | __error__=\"\" [$__auto]))",
+            "legendFormat": "Power",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "D",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json power_max=\"power_max\" | power_max != \"\" | unwrap power_max | __error__=\"\" [$__auto]))",
+            "legendFormat": "Max power",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "type": "timeseries",
+        "title": "Level, experience and copper over gameplay time",
+        "description": "Level, experience into the current level and copper carried, from snapshots at game time. Experience resets when the character levels up.",
+        "gridPos": {
+          "x": 12,
+          "y": 9,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "line",
+              "lineInterpolation": "stepAfter",
+              "showPoints": "always",
+              "pointSize": 4,
+              "fillOpacity": 0,
+              "spanNulls": 900000
+            },
+            "min": 0
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "A"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "left"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Experience"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "B"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Copper"
+                },
+                {
+                  "id": "unit",
+                  "value": "short"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "C"
+              },
+              "properties": [
+                {
+                  "id": "custom.axisPlacement",
+                  "value": "right"
+                },
+                {
+                  "id": "custom.axisLabel",
+                  "value": "Level"
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json xp=\"xp\" | xp != \"\" | unwrap xp | __error__=\"\" [$__auto]))",
+            "legendFormat": "Experience",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "B",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json money_copper=\"money_copper\" | money_copper != \"\" | unwrap money_copper | __error__=\"\" [$__auto]))",
+            "legendFormat": "Copper",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "C",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"snapshot\" | session_id=~\"${session:raw}\" | json level=\"level\" | level != \"\" | unwrap level | __error__=\"\" [$__auto]))",
+            "legendFormat": "Level",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "type": "timeseries",
+        "title": "Pet health over gameplay time",
+        "description": "Active pet health from pet observations, at game time. Points are observations. An unavailable reading leaves a gap.",
+        "gridPos": {
+          "x": 0,
+          "y": 17,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "line",
+              "lineInterpolation": "stepAfter",
+              "showPoints": "always",
+              "pointSize": 6,
+              "fillOpacity": 0,
+              "spanNulls": 900000
+            },
+            "min": 0
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "B"
+              },
+              "properties": [
+                {
+                  "id": "custom.lineStyle",
+                  "value": {
+                    "fill": "dash",
+                    "dash": [
+                      10,
+                      10
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"pet_snapshot\" | session_id=~\"${session:raw}\" | json pet_health=\"pet_health\" | pet_health != \"\" | unwrap pet_health | __error__=\"\" [$__auto]))",
+            "legendFormat": "Pet health",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "B",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"pet_snapshot\" | session_id=~\"${session:raw}\" | json pet_health_max=\"pet_health_max\" | pet_health_max != \"\" | unwrap pet_health_max | __error__=\"\" [$__auto]))",
+            "legendFormat": "Pet max health",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "type": "timeseries",
+        "title": "Combat damage per fight",
+        "description": "Damage dealt and taken by the player in each completed fight, at the time the fight ended. Fights with unknown totals are left out.",
+        "gridPos": {
+          "x": 12,
+          "y": 17,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "short",
+            "custom": {
+              "drawStyle": "bars",
+              "lineInterpolation": "linear",
+              "showPoints": "never",
+              "pointSize": 4,
+              "fillOpacity": 80,
+              "spanNulls": false,
+              "barAlignment": 0
+            },
+            "min": 0
+          },
+          "overrides": []
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "sum(sum_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"combat_damage\" | session_id=~\"${session:raw}\" | json damage_dealt=\"damage_dealt\" | damage_dealt != \"\" | unwrap damage_dealt | __error__=\"\" [$__auto]))",
+            "legendFormat": "Damage dealt",
+            "queryType": "range",
+            "editorMode": "code"
+          },
+          {
+            "refId": "B",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "sum(sum_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"combat_damage\" | session_id=~\"${session:raw}\" | json damage_taken=\"damage_taken\" | damage_taken != \"\" | unwrap damage_taken | __error__=\"\" [$__auto]))",
+            "legendFormat": "Damage taken",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
         "id": 2,
         "title": "Starting equipment",
         "description": "One row per equipment slot at the start of each recording. Choose a session or a time range that includes its start. Item ID 0 means empty.",
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 9,
+          "y": 25,
           "w": 24,
           "h": 8
         },
@@ -316,7 +775,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 17,
+          "y": 33,
           "w": 24,
           "h": 8
         },
@@ -404,7 +863,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 25,
+          "y": 41,
           "w": 24,
           "h": 8
         },
@@ -440,7 +899,7 @@
         "description": "Native gauges for the complete session, stamped at export time. Use a time range including export to see them. The character filters apply to this panel.",
         "gridPos": {
           "x": 0,
-          "y": 33,
+          "y": 49,
           "w": 24,
           "h": 8
         },
@@ -521,7 +980,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 41,
+          "y": 57,
           "w": 24,
           "h": 8
         },
@@ -653,7 +1112,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 49,
+          "y": 65,
           "w": 24,
           "h": 8
         },
@@ -765,7 +1224,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 57,
+          "y": 73,
           "w": 24,
           "h": 8
         },
@@ -873,7 +1332,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 65,
+          "y": 81,
           "w": 24,
           "h": 8
         },
@@ -989,7 +1448,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 73,
+          "y": 89,
           "w": 24,
           "h": 8
         },
@@ -1101,6 +1560,20 @@
         "options": {
           "showHeader": true
         }
+      }
+    ],
+    "links": [
+      {
+        "title": "Progression",
+        "type": "link",
+        "icon": "dashboard",
+        "tooltip": "Open experience, copper, skills and reputation for the same character and time range.",
+        "url": "/d/wow-chronicle-progression",
+        "tags": [],
+        "asDropdown": false,
+        "targetBlank": false,
+        "includeVars": true,
+        "keepTime": true
       }
     ]
   }

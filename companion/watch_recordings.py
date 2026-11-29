@@ -8,7 +8,7 @@ import tempfile
 import sys
 from pathlib import Path
 
-from journal import note_read
+from journal import note_read, note_save
 from read_recording import read_bytes, write_sessions
 
 
@@ -51,12 +51,14 @@ def scan(root, output, seen):
             recovery = []
             notice = ""
             try:
-                sessions, events = read_bytes(raw, allow_empty=True, recovery=recovery)
+                usage = {}
+                sessions, events = read_bytes(raw, allow_empty=True, recovery=recovery, usage=usage)
                 if recovery:
                     backup = backup_save(output, raw, "\n".join(recovery))
                     notice = f"Recovered recording order. {recovery[-1]} Original saved to {backup}."
                 published = write_sessions(output, sessions, events)
                 note_read(output, sessions, events, published, "real", path.parents[1].name)
+                note_save(output, path, usage.get("bytes", 0), sessions)
             except (ValueError, OverflowError) as exc:
                 backup = backup_save(output, raw, str(exc))
                 notice = f"Waiting for a complete character save. {exc} Backup: {backup}."

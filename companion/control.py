@@ -8,13 +8,14 @@ import subprocess
 import threading
 import time
 from contextlib import closing
-from journal import history
+from journal import history, saved_buffer
 from portrait import Portraits
 import re
 from urllib.parse import parse_qs, urlsplit
 
 from export_signals import GROWTH_SIGNAL, TRACE_SIGNAL, activity_trace_id
-from settings import configure_cloud, load_settings, public_cloud, save_private, start_collector
+from read_recording import MAX_BYTES, MAX_ROWS
+from settings import configure_cloud, load_settings, public_cloud, request_retry, save_private, start_collector, test_cloud
 from simulate import simulate
 
 UI = Path(__file__).with_name("ui")
@@ -73,8 +74,12 @@ class Companion:
                     if "checkpoint" in tables:
                         checks.update(db.execute("SELECT session,stamp/1000000 FROM checkpoint"))
                     if "attempt" in tables:
-                        for key, signal, at, ack, error in db.execute("SELECT * FROM attempt"):
-                            attempts[key, signal] = dict(at=at, ack=ack, error=error)
+                        columns = {r[1] for r in db.execute("PRAGMA table_info(attempt)")}
+                        extra = ",failures,next_at,permanent" if "permanent" in columns else ",0,NULL,0"
+                        for key, signal, at, ack, error, failures, next_at, permanent in db.execute(
+                                "SELECT session,signal,at,ack,error" + extra + " FROM attempt"):
+                            attempts[key, signal] = dict(at=at, ack=ack, error=error, failures=failures,
+                                                         next_at=next_at, permanent=bool(permanent))
                     if "tail" in tables:
                         offsets.update(db.execute("SELECT session,bytes FROM tail"))
                     if "health" in tables:
@@ -91,13 +96,50 @@ class Companion:
                     item["metrics"] = False
                 if (key, GROWTH_SIGNAL) in attempts:
                     item["metrics_attempt"] = attempts[key, GROWTH_SIGNAL]
+            cloud = public_cloud()
+            buffer = None
+            if sessions:
+                buffer = self.buffer(sessions[0]["character_key"], sent, offsets, cloud["otlp_token_set"])
             if not health or time.time() - health[0] > 90:
                 collector = "No recent collector check"
             else:
                 collector = "Alloy ready" if health[1] else "Alloy offline"
             return {"config": self.config.copy(), "client_present": Path(self.config["client"]).is_dir(),
-                    "portrait_configured": all(self.portraits.credentials()), "characters": characters, "cloud": public_cloud(), "sessions": sessions, "latest": latest,
+                    "portrait_configured": all(self.portraits.credentials()), "characters": characters, "cloud": cloud, "sessions": sessions, "buffer": buffer, "latest": latest,
                     "collector": collector, "error": self.error}
+
+    def buffer(self, character, sent, offsets, cloud_configured):
+        """How full the character's in-game recording is, and whether clearing it can lose anything."""
+        save = saved_buffer(self.folder, character)
+        if save is None:
+            return None
+        keys = save["sessions"]
+        usage = max(save["rows"] / MAX_ROWS, save["bytes"] / MAX_BYTES)
+        result = {"rows": save["rows"], "bytes": save["bytes"], "percent": round(usage * 100, 1),
+                  "sessions": len(keys), "read_at": save["read_at"]}
+
+        def delivered(key):
+            path = self.folder / (key + ".jsonl")
+            logs = (key, "logs") in sent or (path.is_file() and offsets.get(key, -1) >= path.stat().st_size)
+            return logs and all((key, s) in sent for s in ("checkpoint_metrics", GROWTH_SIGNAL, TRACE_SIGNAL))
+
+        exported = [k for k in keys if (self.folder / (k + ".jsonl")).is_file()]
+        pending = [k for k in exported if not delivered(k)]
+        result["pending"] = len(pending)
+        if not keys:
+            result.update(safe=False, verdict="The in-game recording is empty.")
+        elif len(exported) < len(keys):
+            result.update(safe=False, verdict="Some saved sessions are not exported yet. Keep the in-game recording.")
+        elif not cloud_configured:
+            result.update(safe=True, verdict=f"All {len(keys)} saved sessions are exported to this computer. "
+                          "Clearing keeps them, and they are sent once you connect Grafana Cloud.")
+        elif pending:
+            result.update(safe=False, verdict=f"{len(pending)} of {len(keys)} saved sessions are still being "
+                          "delivered. Wait before clearing.")
+        else:
+            result.update(safe=True, verdict=f"All {len(keys)} saved sessions are in Grafana Cloud. "
+                          "You can clear the in-game recording.")
+        return result
 
     def action(self, route, data):
         if route == "/portrait-settings":
@@ -130,6 +172,10 @@ class Companion:
         elif route == "/start-collector":
             with self.lock:
                 start_collector(self.folder)
+        elif route == "/retry":
+            request_retry(self.folder)
+        elif route == "/test-cloud":
+            return test_cloud()
         else:
             raise ValueError("Unknown action.")
 
