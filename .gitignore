@@ -1,5 +1,6 @@
 # Decoded recordings and local captures hold real account, realm and character names.
 exports/
+.rejected-saves/
 captures/
 *.jsonl
 !companion/fixtures/*.jsonl

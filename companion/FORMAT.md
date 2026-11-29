@@ -101,7 +101,9 @@ The whole string holds at most 4,096 data rows and 1,000,000 bytes. Before appen
 
 `read_recording.py` emits one JSON object per line: a `session` object for each session, then the events in order. Every event repeats `session_id`, `region`, `realm`, `character` and `player_guid`. Each object has `time` (UTC, ISO 8601), `ts` (Unix seconds) and `ts_ns`, a nanosecond timestamp that adds `seq` so Loki keeps rows in recorded order. Event types are `snapshot`, `zone_change`, `level_up`, `interaction`, `quest_accepted`, `quest_turned_in`, `gear_start`, `gear_swap` `armor` and `combat`. Empty fields are omitted.
 
-The reader refuses the whole file, writes nothing to stdout or the output path, and exits with status 2 when:
+The companion orders recoverable events by the addon's sequence numbers within each closed session. It preserves sequence IDs across gaps. For a repeated ID it keeps the first row in file order. A clock reading outside the session is bounded by its start and end, and a backwards reading takes the previous event’s second. The sequence number orders events within the second. If fewer physical rows survive than the footer declares, recovery requires both the first and final sequence IDs. Missing observations remain gaps. The companion backs up the unmodified save and records the recovery counts before publishing. A different version of an already exported session is backed up for inspection, preserving the existing delivery receipts.
+
+The standalone reader uses strict validation by default. Pass `--recover-order` for the same ordering rules as the companion. In strict mode the reader exits with status 2 when:
 
 - The Lua is malformed or cut short.
 - A session has no footer.

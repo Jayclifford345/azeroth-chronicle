@@ -88,6 +88,18 @@ AZEROTH_CHRONICLE_CLOUD_ENV="$demo/cloud.env" python3 companion/watch_recordings
 
 Open the [demo journal](http://127.0.0.1:8097), select **Simulated → Equipment changes → Generate recording**, and inspect the new entry. Starting armour is 42 and final armour is 20. **Forsaken journey** runs three hours of fictional gameplay on a simulated clock. Leave the collector off for this local trial. Stop the demo with Ctrl-C. Both sources exercise the same Lua recorder and companion reader.
 
+## Recover a recording
+
+The companion automatically repairs row order within a closed session and keeps the exact original whenever it repairs or rejects a save. **Latest save read** shows the export, and the reader status gives the backup path. Each distinct save has one private `.lua` copy in `.rejected-saves` under your export directory, with a matching text report. Backups stay on your machine across reloads and restarts.
+
+To inspect a backup offline, run the following from the checkout, using the path shown in the journal. The output is a separate local file. Keep the original backup for any further repairs.
+
+```sh
+python3 companion/read_recording.py --recover-order "/path/from/the/journal.lua" -o "$HOME/recovered-recording.jsonl"
+```
+
+If validation still fails, the command reports the reason. An incomplete file may require another save or manual recovery. [Row recovery rules](../companion/FORMAT.md#reader-output)
+
 ## Troubleshooting
 
 | What you see | What to check |

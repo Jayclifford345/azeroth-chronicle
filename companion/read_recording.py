@@ -204,7 +204,28 @@ def _iso(stamp):
     return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def decode(recording):
+def recover_rows(rows, started, ended, declared, notes):
+    """Keep source sequence IDs for combat references and stable trace identities."""
+    result = []
+    previous = started
+    duplicates = adjusted = 0
+    for row in sorted(rows, key=lambda r: r["seq"]):
+        if result and row["seq"] == result[-1]["seq"]:
+            duplicates += 1
+            continue
+        stamp = max(previous, min(row["ts"], ended))
+        if stamp != row["ts"]:
+            adjusted += 1
+            row.update(ts=stamp, time=_iso(stamp), ts_ns=str(stamp * 1_000_000_000 + row["seq"]))
+        result.append(row)
+        previous = stamp
+    notes.append(f"Session {rows[0]['session_id']}: recovered {len(result)} rows in sequence order; "
+                 f"footer declares {declared}, file contains {len(rows)}; "
+                 f"{adjusted} timestamps adjusted, {duplicates} repeated sequence IDs omitted.")
+    return result
+
+
+def decode(recording, *, recovery=None):
     """Return (sessions, events) for a v2 recording string, or raise RecordingError."""
     if len(recording.encode()) > MAX_BYTES:
         raise RecordingError("The recording is larger than the addon's 1,000,000-byte limit.")
@@ -231,7 +252,7 @@ def decode(recording):
             if header["region"] not in REGIONS:
                 raise RecordingError(f"{where}: unknown region {header['region']!r}.")
             identity = {key: header[key] for key in ("session_id", "region", "realm", "character", "player_guid")}
-            session = dict(header, rows=0, last_seq=0, last_time=header["started"])
+            session = dict(header, rows=0, last_seq=0, last_time=header["started"], order_issue=False)
             session["identity"] = identity
             continue
         if session is None:
@@ -239,14 +260,30 @@ def decode(recording):
         if parts[0] == "e":
             end = _fields(("type", "ended", "rows"), parts, f"{where} (session footer)")
             if end.get("rows") != session["rows"]:
-                raise RecordingError(
-                    f"{where}: footer lists {end.get('rows')} rows but the session has {session['rows']}.")
-            if end.get("ended", -1) < session["last_time"]:
+                # A closed session with both sequence boundaries can prove an interior loss.
+                # An unmatched footer by itself is insufficient evidence for publishing.
+                first = len(events) - session["rows"]
+                ids = {row["seq"] for row in events[first:]}
+                declared = end.get("rows", -1)
+                if not (recovery is not None and session["rows"] < declared <= MAX_ROWS and ids
+                        and min(ids) == 1 and max(ids) == declared):
+                    raise RecordingError(
+                        f"{where}: footer lists {end.get('rows')} rows but the session has {session['rows']}.")
+                session["order_issue"] = True
+            if end.get("ended", -1) < session["started"]:
+                raise RecordingError(f"{where}: session ends before it starts.")
+            if end["ended"] < session["last_time"] and recovery is None:
                 raise RecordingError(f"{where}: session ends before its last row.")
+            count = session["rows"]
+            if session["order_issue"] or end["ended"] < session["last_time"]:
+                start_index = len(events) - count
+                repaired = recover_rows(events[start_index:], session["started"], end["ended"], end["rows"], recovery)
+                events[start_index:] = repaired
+                count = len(repaired)
             summary = {key: session[key] for key in HEADER if key in session and key != "started"}
             summary.update(type="session", time=_iso(session["started"]), ts=session["started"],
                            started=_iso(session["started"]), ended=_iso(end["ended"]),
-                           duration_seconds=end["ended"] - session["started"], rows=session["rows"],
+                           duration_seconds=end["ended"] - session["started"], rows=count,
                            ts_ns=str(session["started"] * 1_000_000_000))
             sessions.append(summary)
             total += session["rows"]
@@ -255,10 +292,12 @@ def decode(recording):
         if parts[0] not in ROWS or len(parts) < 3:
             raise RecordingError(f"{where} has unknown type {parts[0]!r}.")
         kind, names = ROWS[parts[0]]
-        stamp = _int(parts[1], "time", session["started"], 2**40)
+        stamp = _int(parts[1], "time", 0, 2**40)
         seq = _int(parts[2], "seq", 1, MAX_ROWS)
         if seq != session["last_seq"] + 1 or stamp < session["last_time"]:
-            raise RecordingError(f"{where} is out of order. The recording may be damaged.")
+            if recovery is None:
+                raise RecordingError(f"{where} is out of order. The recording may be damaged.")
+            session["order_issue"] = True
         session["last_seq"], session["last_time"] = seq, stamp
         session["rows"] += 1
         data = _fields(names, parts[3:], f"{where} ({kind})")
@@ -299,14 +338,19 @@ def decode(recording):
     return sessions, events
 
 
-def read_file(path, *, allow_empty=False):
-    with open(path, "rb") as handle:
-        raw = handle.read()
+def read_file(path, *, allow_empty=False, recovery=None):
+    return read_bytes(Path(path).read_bytes(), allow_empty=allow_empty, recovery=recovery)
+
+
+def read_bytes(raw, *, allow_empty=False, recovery=None):
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise RecordingError("The file is not UTF-8 text.") from exc
-    values = saved_variables(text)
+    try:
+        values = saved_variables(text)
+    except (RecursionError, TypeError) as exc:
+        raise RecordingError("Unsupported SavedVariables table structure.") from exc
     recording = values.get(VARIABLE)
     if recording is None:
         if allow_empty:
@@ -314,7 +358,7 @@ def read_file(path, *, allow_empty=False):
         raise RecordingError(f"No {VARIABLE} in this file. Record a session, then Save & Reload.")
     if not isinstance(recording, str):
         raise RecordingError(f"{VARIABLE} is not a recording string.")
-    return decode(recording)
+    return decode(recording, recovery=recovery)
 
 
 def lines(sessions, events):
@@ -361,13 +405,17 @@ def write_sessions(folder, sessions, events):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("path", help="WTF/Account/<account>/<realm>/<character>/SavedVariables/AlloyRoute.lua")
+    parser.add_argument("--recover-order", action="store_true", help="recover row ordering using the companion rules")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("-o", "--output", help="write JSON Lines here atomically instead of stdout")
     target.add_argument("--export-dir", help="write one immutable JSON Lines file per session into this "
                         "folder for Alloy to ship; previously exported sessions are skipped")
     args = parser.parse_args(argv)
     try:
-        sessions, events = read_file(args.path)
+        recovery = [] if args.recover_order else None
+        sessions, events = read_file(args.path, recovery=recovery)
+        for notice in recovery or []:
+            print(notice, file=sys.stderr)
     except (OSError, RecordingError) as exc:
         print(f"read_recording: {exc}", file=sys.stderr)
         return 2

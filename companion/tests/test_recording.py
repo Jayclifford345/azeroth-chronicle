@@ -238,6 +238,35 @@ class DamagedFileTests(unittest.TestCase):
         end = self.good.index(";", start + 1)
         self.check_rejected(self.good[:start] + self.good[end:], "out of order")
 
+    def test_closed_session_with_an_interior_gap(self):
+        rows = read_recording.saved_variables(self.good)["AlloyRouteRecording"].split(";")
+        del rows[3]
+        notes = []
+        hdr, events = read_recording.decode(";".join(rows), recovery=notes)
+        self.assertEqual(hdr[0]["rows"], 21)
+        self.assertEqual([e["seq"] for e in events], [i for i in range(1, 23) if i != 3])
+        self.assertIn("footer declares 22, file contains 21", notes[0])
+
+    def test_repair_clock_regression_gaps_and_duplicate_sequence_within_session(self):
+        recording = read_recording.saved_variables(self.good)["AlloyRouteRecording"]
+        parts = recording.split(";")
+        parts[1] = parts[1].replace("1790000000|1|", "1789999999|1|")
+        parts[3] = parts[3].replace("1790000020|3|", "1790000009|3|")
+        parts[4] = parts[4].replace("|4|", "|3|", 1)
+        notes = []
+        hdr, rows = read_recording.decode(";".join(parts) + ";" + recording, recovery=notes)
+        self.assertEqual([s["rows"] for s in hdr], [21, 22])
+        self.assertEqual([r["seq"] for r in rows[:4]], [1, 2, 3, 5])
+        self.assertEqual([r["ts"] for r in rows[:3]], [1790000000, 1790000010, 1790000010])
+        times = [int(r["ts_ns"]) for r in rows[:21]]
+        self.assertEqual(times, sorted(set(times)))
+        self.assertEqual(rows[21:], read_recording.decode(recording)[1])
+        self.assertIn("2 timestamps adjusted, 1 repeated sequence IDs omitted", notes[0])
+        with self.assertRaisesRegex(read_recording.RecordingError, "footer lists"):
+            read_recording.decode(";".join(parts[:-2] + parts[-1:]), recovery=[])
+        with self.assertRaisesRegex(read_recording.RecordingError, "no footer"):
+            read_recording.decode(";".join(parts[:-1]), recovery=[])
+
     def test_v1_route(self):
         self.check_rejected('AlloyRouteRecording = "v1|eu|Morrow|1790000000;end|1790000100"\n', "v1 route")
 

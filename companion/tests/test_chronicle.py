@@ -1,4 +1,6 @@
+import hashlib
 import json
+import stat
 import shutil
 import sqlite3
 from unittest.mock import patch
@@ -11,6 +13,58 @@ from watch_recordings import scan
 
 
 class DeliveryJournal(Workspace):
+    def test_watcher_recovers_disordered_rows_and_preserves_input(self):
+        path = self.tmp / "client/WTF/Account/test/Realm/Hero/SavedVariables/AlloyRoute.lua"
+        path.parent.mkdir(parents=True)
+        fixture = (FIXTURES / "undead_warrior.lua").read_text()
+        rows = fixture.split(";")
+        rows[1], rows[2] = rows[2], rows[1]
+        raw = ";".join(rows).encode()
+        path.write_bytes(raw)
+        folder = self.tmp / "exports"
+        client = self.tmp / "client"
+        seen = {}
+        notice = scan(client, folder, seen)
+        self.assertIn("Recovered recording order", notice)
+        backup = folder / ".rejected-saves" / (hashlib.sha256(raw).hexdigest() + ".lua")
+        self.assertEqual(backup.read_bytes(), raw)
+        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(backup.parent.stat().st_mode), 0o700)
+        dest, = folder.glob("*.jsonl")
+        self.assertEqual(dest.read_bytes(), (FIXTURES / "undead_warrior.jsonl").read_bytes())
+        timestamps = backup.stat().st_mtime_ns, dest.stat().st_mtime_ns
+        self.assertEqual(scan(client, folder, seen), notice)
+        self.assertEqual(scan(client, folder, {}), notice)
+        self.assertEqual(timestamps, (backup.stat().st_mtime_ns, dest.stat().st_mtime_ns))
+        path.write_text(fixture)
+        self.assertEqual(scan(client, folder, seen), "")
+        self.assertEqual(dest.stat().st_mtime_ns, timestamps[1])
+
+    def test_rejection_keeps_exact_failed_read_across_replacement(self):
+        path = self.tmp / "client/WTF/Account/test/Realm/Hero/SavedVariables/AlloyRoute.lua"
+        path.parent.mkdir(parents=True)
+        client, folder = self.tmp / "client", self.tmp / "exports"
+        raw = b"bad bytes: " + bytes([255])
+        path.write_bytes(raw)
+        valid = (FIXTURES / "undead_warrior.lua").read_bytes()
+        original = read_recording.read_bytes
+        def replace_after_read(data, **kwargs):
+            path.write_bytes(valid)
+            return original(data, **kwargs)
+        seen = {}
+        with patch("watch_recordings.read_bytes", side_effect=replace_after_read):
+            self.assertIn("Backup:", scan(client, folder, seen))
+        backup, = (folder / ".rejected-saves").glob("*.lua")
+        self.assertEqual(backup.read_bytes(), raw)
+        self.assertFalse(list(folder.glob("*.jsonl")))
+        self.assertFalse(scan(client, folder, seen))
+        dest, = folder.glob("*.jsonl")
+        exported = dest.read_bytes()
+        path.write_bytes(valid.replace(b"3012|7120", b"3013|7120"))
+        self.assertIn("Conflicting contents", scan(client, folder, seen))
+        self.assertEqual(dest.read_bytes(), exported)
+        self.assertEqual(len(list((folder / ".rejected-saves").glob("*.lua"))), 2)
+
     def test_reread_restart_and_independent_delivery_stages(self):
         client = self.tmp / "client"
         path = client / "WTF/Account/test/Realm/Hero/SavedVariables/AlloyRoute.lua"
