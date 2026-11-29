@@ -41,6 +41,25 @@ class DeedTests(Workspace):
         self.assertEqual(len(events), len(old_events))
         self.assertTrue(all("x" not in r for r in old_events if r["type"] in {e["type"] for e in deeds}))
 
+    def test_logout_ignores_released_player_and_keeps_a_real_zero(self):
+        recording = self.recording("""
+            S.money = 1565
+            function UnitArmor() return S.armor, S.armor end
+            S.armor = 90
+            H.slash("start")
+            S.money = 0
+            H.advance(10)
+            S.hpMax, S.xpMax, S.powerMax, S.armor = 0, 0, 0, 0
+            H.logout()
+        """)
+        headers, events = read_recording.decode(recording)
+        self.assertEqual(headers[0]["end_reason"], "logout")
+        shots = [r for r in events if r["type"] == "snapshot"]
+        self.assertEqual([r["money_copper"] for r in shots], [1565, 0])
+        self.assertEqual(shots[-1]["health_max"], 300)
+        self.assertEqual(shots[-1]["xp_max"], 7600)
+        self.assertEqual([r["armor"] for r in events if r["type"] == "armor"], [90])
+
     def test_confirmed_spend_and_progression(self):
         recording = self.recording("""
             local hooks, bill = {}, 25

@@ -33,6 +33,8 @@ Quest acceptance and turn-in (`q`), NPC interaction (`n`) and life state (`d`) n
 | `j\|kind\|id\|name\|recipe_rank\|map_id\|zone\|x\|y` | `spell_learned` or `recipe_learned` | Carries `spell_id` or `recipe_id` and the corresponding name if available. Recipe rank is optional. Each learned ID and rank is recorded once per session. |
 | `y\|observation\|faction_id\|renown_level\|previous_renown_level` | `legacy_progress` | Account-wide Forever Legacy reward track. A readable unlocked track gives a baseline. A level-change event gives the old and new levels. Only changes count as milestones. |
 
+On logout, if WoW reports zero for both maximum health and maximum XP, the addon closes the session using the existing observations. The client can return zeros for wallet, armour and resources once it has released the player. Genuine zero balances during play remain valid.
+
 The addon observes purchases the player makes. A category requires a quoted price, one matching wallet debit and a second signal within three seconds. For `training` the learned name must match the service, for `flight` the player must be on a taxi, and for `repair` the personal repair bill must reach zero at the same open merchant. Guild repairs, overlapping purchases and ambiguous changes have no attributed expense. A character can have wallet records with no confirmed expenses.
 
 For example, the following two event bodies describe a single 15-copper fare. Shared character, session and time fields are omitted here.

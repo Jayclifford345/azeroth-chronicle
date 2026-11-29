@@ -1110,8 +1110,14 @@ events:SetScript("OnEvent", function(_, event, ...)
         return
     elseif event == "PLAYER_LOGOUT" then
         if segment then
-            armor(true)
-            snapshot(false)
+            -- During logout a released player unit can report zero for every stat, including
+            -- both maxima. Keep the last playable reading when the unit has disappeared.
+            local maxHealth, maxXP = UnitHealthMax("player"), UnitXPMax("player")
+            local released = readable(maxHealth) and maxHealth == 0 and readable(maxXP) and maxXP == 0
+            if not released then
+                armor(true)
+                snapshot(false)
+            end
             finish(exportRequested and "save" or "logout")
         end
         if #pending > 0 then AlloyRouteExportedBytes = nil end
