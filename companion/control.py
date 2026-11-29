@@ -22,7 +22,8 @@ from simulate import simulate
 
 UI = Path(__file__).with_name("ui")
 ASSETS = {"/field-plate.jpg": ("field-plate.jpg", "image/jpeg"), "/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
-          "/app.js": ("app.js", "text/javascript")}
+          "/app.js": ("app.js", "text/javascript"), "/paper.svg": ("paper.svg", "image/svg+xml"),
+          "/leather.svg": ("leather.svg", "image/svg+xml")}
 
 
 class Companion:

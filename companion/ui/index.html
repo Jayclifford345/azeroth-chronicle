@@ -8,105 +8,141 @@
     <script defer src="/app.js"></script>
   </head>
   <body>
+    <!-- Original icon set for the journal. Stroke icons use currentColor. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-sigil" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.2" fill="none" stroke="currentColor" stroke-width="1"/><path d="M12 1.8l1.7 8.5 8.5 1.7-8.5 1.7L12 22.2l-1.7-8.5L1.8 12l8.5-1.7z" fill="currentColor"/><path d="M12 6.5l.9 4.6 4.6.9-4.6.9-.9 4.6-.9-4.6-4.6-.9 4.6-.9z" fill="#2a1d14" opacity=".55"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3s-7.6-4.6-7.6-10.4A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.6 2.8c0 5.8-7.6 10.4-7.6 10.4z"/></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.2s6.2 6.6 6.2 11.2a6.2 6.2 0 0 1-12.4 0C5.8 9.8 12 3.2 12 3.2z"/><path d="M9.2 14.6a2.9 2.9 0 0 0 2.6 2.9"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21.2a6.3 6.3 0 0 0 6.3-6.3c0-4.3-3.2-6.4-4.4-10.1-1.1 3-2.1 4.3-4 5.4 0-2-.8-3.1-2-4.2-1.1 3.1-2.2 5.4-2.2 8.9a6.3 6.3 0 0 0 6.3 6.3z"/><path d="M12 21.2a2.6 2.6 0 0 1-2.6-2.6c0-1.9 1.6-2.9 2.6-4.6 1 1.7 2.6 2.7 2.6 4.6a2.6 2.6 0 0 1-2.6 2.6z"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.4 2.5 5.4 13.6h6l-1 7.9 8.2-11.3h-6.1l.9-7.7z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.8 4.8 5.7v5.1c0 4.7 3 8.6 7.2 10.4 4.2-1.8 7.2-5.7 7.2-10.4V5.7L12 2.8z"/><path d="M12 6.4v11.2M8 10.8h8"/></symbol>
+      <symbol id="i-coin" viewBox="0 0 24 24"><ellipse cx="12" cy="7" rx="7" ry="2.8"/><path d="M5 7v4.6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V7"/><path d="M5 11.6v4.6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-4.6"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.8 2.7 5.7 6.2.8-4.5 4.2 1.2 6.1L12 16.6l-5.6 3 1.2-6.1-4.5-4.2 6.2-.8L12 2.8z"/></symbol>
+      <symbol id="i-swords" viewBox="0 0 24 24"><path d="M4.5 3.5 15 14M19.5 3.5 9 14M4.5 3.5h3.2M4.5 3.5v3.2M19.5 3.5h-3.2M19.5 3.5v3.2"/><path d="m12.6 16.2 4-4M11.4 16.2l-4-4M16.4 16.6l3.1 3.1M7.6 16.6l-3.1 3.1"/></symbol>
+      <symbol id="i-sword" viewBox="0 0 24 24"><path d="M19.8 3.2 9.6 13.4M19.8 3.2h-3.6M19.8 3.2v3.6M7.4 11.2l5.4 5.4M8.6 15.4l-4.4 4.4"/></symbol>
+      <symbol id="i-skull" viewBox="0 0 24 24"><path d="M12 3a7.2 7.2 0 0 0-7.2 7.2c0 2.6 1.3 4.4 3.1 5.4V19.4h8.2v-3.8c1.8-1 3.1-2.8 3.1-5.4A7.2 7.2 0 0 0 12 3z"/><circle cx="9.4" cy="10.6" r="1.4"/><circle cx="14.6" cy="10.6" r="1.4"/><path d="M10.3 19.4v-2.2M13.7 19.4v-2.2M11.2 14.2l.8-1.1.8 1.1"/></symbol>
+      <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M7.5 4h10a2.3 2.3 0 0 1 0 4.6H16"/><path d="M7.5 4a2.3 2.3 0 0 0-2.3 2.3v11.4A2.3 2.3 0 0 0 7.5 20h9.3a2.3 2.3 0 0 0 2.3-2.3V8.6"/><path d="M7.5 4a2.3 2.3 0 0 1 2.3 2.3v11.4A2.3 2.3 0 0 1 7.5 20M12.5 10.5h3.8M12.5 14h3.8"/></symbol>
+      <symbol id="i-helm" viewBox="0 0 24 24"><path d="M4.8 16.2a7.2 7.2 0 0 1 14.4 0v3.6H4.8v-3.6z"/><path d="M12 6.6v13.2M8 14.4h8M12 3.4v3.2"/></symbol>
+      <symbol id="i-paw" viewBox="0 0 24 24"><circle cx="6.6" cy="10.2" r="1.9"/><circle cx="10" cy="6.3" r="1.9"/><circle cx="14.2" cy="6.3" r="1.9"/><circle cx="17.5" cy="10.2" r="1.9"/><path d="M12.1 12.2c-3.1 0-5.3 3.2-5.3 5.4a2.5 2.5 0 0 0 3.1 2.4 8.5 8.5 0 0 1 4.3 0 2.5 2.5 0 0 0 3.1-2.4c0-2.2-2.2-5.4-5.2-5.4z"/></symbol>
+      <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6.5 3h11M6.5 21h11M8 3c0 5.2 8 5.1 8 9s-8 3.8-8 9M16 3c0 5.2-8 5.1-8 9s8 3.8 8 9"/><path d="M10 18.6h4"/></symbol>
+      <symbol id="i-quill" viewBox="0 0 24 24"><path d="M20.4 3.2c-8 .8-13 5.8-15 13.6l-1 4.1 4.1-1c7.8-2 12.4-7.6 11.9-16.7z"/><path d="M5.4 19.2 14.6 10M10.6 12.6h4.6M13.1 9.4h4.1"/></symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.3 5.3-5.3 2.3 2.3-5.3 5.3-2.3z"/><path d="M12 3v1.6M12 19.4V21M3 12h1.6M19.4 12H21"/></symbol>
+      <symbol id="i-satchel" viewBox="0 0 24 24"><path d="M4.4 9.2h15.2v9.6a1.6 1.6 0 0 1-1.6 1.6H6a1.6 1.6 0 0 1-1.6-1.6V9.2z"/><path d="M8.2 9.2V7.4a3.8 3.8 0 0 1 7.6 0v1.8M4.4 13.2h15.2M10.6 13.2v2.6h2.8v-2.6"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.4 12S6.2 5.4 12 5.4 21.6 12 21.6 12 17.8 18.6 12 18.6 2.4 12 2.4 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-chest" viewBox="0 0 24 24"><path d="M4 11a4.6 4.6 0 0 1 4.6-4.6h6.8A4.6 4.6 0 0 1 20 11v8.4H4V11z"/><path d="M4 12.6h16M10.8 11.2h2.4v3.4h-2.4zM8 6.6v12.8M16 6.6v12.8"/></symbol>
+      <symbol id="i-wing" viewBox="0 0 24 24"><path d="M3 18.4c5.4 0 11-3.6 14.2-9.8l3.8-4.4c-.6 7.2-4.4 12.8-10.8 14.2H3z"/><path d="M8.4 15.6c2.6-.4 5-2 7-4.6M11.8 18.2c1.6-.8 3.4-2.4 4.6-4.6"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.6a4.1 4.1 0 0 1-.5-8.2 6 6 0 0 1 11.6 1.6 3.3 3.3 0 0 1-.4 6.6H7z"/></symbol>
+      <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M5.4 18.6l2.1-2.1M16.5 7.5l2.1-2.1"/></symbol>
+      <symbol id="i-steps" viewBox="0 0 24 24"><path d="M7.6 3.6c1.6 0 2.2 2.2 2.2 4.3S8.7 11 7.6 11 5.4 10 5.4 7.9s.6-4.3 2.2-4.3zM6.4 13.2h2.4v2.2a1.2 1.2 0 0 1-2.4 0v-2.2zM16.4 8.6c1.6 0 2.2 2.2 2.2 4.3S17.5 16 16.4 16s-2.2-1-2.2-3.1.6-4.3 2.2-4.3zM15.2 18.2h2.4v1.6a1.2 1.2 0 0 1-2.4 0v-1.6z"/></symbol>
+      <symbol id="i-banner" viewBox="0 0 24 24"><path d="M6.6 2.8h10.8v17.6L12 17.2l-5.4 3.2V2.8z"/><path d="M9.4 7.4h5.2"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.6 8.6h10.6v11.6H8.6z"/><path d="M5 15.6V3.8h10.6"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.2 2.8 19.8h18.4L12 3.2z"/><path d="M12 9.6v4.6M12 16.8v.4"/></symbol>
+      <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.2 12a7.8 7.8 0 0 1 13.6-5.2M19.8 3.6v4.2h-4.2M19.8 12a7.8 7.8 0 0 1-13.6 5.2M4.2 20.4v-4.2h4.2"/></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M13.8 4.2h6v6M19.8 4.2l-8.6 8.6M17.6 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7.4a1 1 0 0 1 1-1h5"/></symbol>
+      <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20V11M10 20V4.6M15 20v-8.4M20 20v-5.2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.6 4.4 4.4L19 7.4"/></symbol>
+      <symbol id="i-flourish" viewBox="0 0 240 18"><path d="M8 9h86M146 9h86" stroke-width="1"/><path d="M94 9c6-6 12-6 16 0-4 6-10 6-16 0zM146 9c-6-6-12-6-16 0 4 6 10 6 16 0z" stroke-width="1"/><path d="M120 2.5 126.5 9 120 15.5 113.5 9z" stroke-width="1.2"/><circle cx="120" cy="9" r="1.6" fill="currentColor"/><circle cx="4" cy="9" r="1.4" fill="currentColor"/><circle cx="236" cy="9" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-corner" viewBox="0 0 48 48"><path d="M3 45V14C3 8 8 3 14 3h31" stroke-width="1.2"/><path d="M9 45V18c0-5 4-9 9-9h27" stroke-width=".8"/><path d="M14 20c4-6 9-6 12-2-3 1-6 0-8 3" stroke-width="1"/><circle cx="14" cy="14" r="2" fill="currentColor"/></symbol>
+    </svg>
+
     <header>
       <div class="bar">
         <div class="brand">
-          <span class="mark" aria-hidden="true">✥</span> Azeroth Chronicle
+          <svg class="mark" aria-hidden="true"><use href="#i-sigil" /></svg>
+          <span>Azeroth <em>Chronicle</em></span>
         </div>
         <nav aria-label="Grafana dashboards">
-          <a id="dashboard" hidden target="_blank" rel="noopener">Journey ↗</a>
-          <a id="progression" hidden target="_blank" rel="noopener"
-            >Progression ↗</a
+          <a id="dashboard" class="tab" aria-label="Journey dashboard" title="Journey dashboard" hidden target="_blank" rel="noopener"
+            ><svg class="icon" aria-hidden="true"><use href="#i-compass" /></svg><span class="tab-label">Journey</span></a
+          ><a id="progression" class="tab" aria-label="Progression dashboard" title="Progression dashboard" hidden target="_blank" rel="noopener"
+            ><svg class="icon" aria-hidden="true"><use href="#i-bars" /></svg><span class="tab-label">Progression</span></a
           >
         </nav>
-        <button id="open-settings" class="quiet">Settings</button>
+        <button id="open-settings" class="icon-button" title="Settings" aria-label="Settings">
+          <svg class="icon" aria-hidden="true"><use href="#i-cog" /></svg>
+        </button>
       </div>
     </header>
     <main class="binding">
       <div class="spread">
         <section class="leaf frontispiece" aria-labelledby="journal-heading">
+          <svg class="corner tl" aria-hidden="true"><use href="#i-corner" /></svg>
+          <svg class="corner tr" aria-hidden="true"><use href="#i-corner" /></svg>
           <div class="running-head">
-            <span>Expedition field notes</span><span aria-hidden="true">✥</span>
+            <span>Expedition field notes</span>
           </div>
-          <h1 id="journal-heading">Explorer’s<br /><em>journal</em></h1>
-          <img
-            class="plate"
-            src="/field-plate.jpg"
-            alt=""
-            width="720"
-            height="480"
-          />
+          <h1 id="journal-heading">Explorer’s <em>journal</em></h1>
+          <svg class="flourish" aria-hidden="true"><use href="#i-flourish" /></svg>
+          <figure class="plate-frame">
+            <img class="plate" src="/field-plate.jpg" alt="" width="720" height="480" />
+          </figure>
           <section class="capture" aria-labelledby="source-title">
             <div class="section-head">
               <h2 id="source-title">Character saves</h2>
-              <span id="source-status" role="status">Connecting</span>
+              <span id="source-status" class="status-pill" role="status">Connecting</span>
             </div>
             <div class="mode" role="group" aria-label="Recording source">
-              <button id="real" aria-pressed="true">Real character</button
-              ><button id="simulated" aria-pressed="false">Simulated</button>
+              <button id="real" aria-pressed="true">
+                <svg class="icon" aria-hidden="true"><use href="#i-helm" /></svg>Real character</button
+              ><button id="simulated" aria-pressed="false">
+                <svg class="icon" aria-hidden="true"><use href="#i-quill" /></svg>Simulated</button>
             </div>
-            <p id="source-copy"></p>
+            <p id="source-copy" class="lede"></p>
             <div id="sim-controls" hidden>
               <label for="example">Sample session</label
               ><select id="example">
                 <option value="gear">Equipment changes · 3m 30s</option>
-                <option value="journey">
-                  Forsaken journey · 3 hours
-                </option></select
+                <option value="journey">Forsaken journey · 3 hours</option></select
               ><button class="primary" id="generate">Generate recording</button>
             </div>
-            <p id="reader-error" role="status"></p>
+            <p id="reader-error" class="scribble" role="status"></p>
             <div id="notice" role="status"></div>
-            <p id="cloud-problem" role="alert" hidden></p>
+            <p id="cloud-problem" class="warning-slip" role="alert" hidden></p>
+          </section>
+          <section class="ledger">
+            <div class="section-head">
+              <h2><svg class="icon" aria-hidden="true"><use href="#i-scroll" /></svg>Chronicle</h2>
+              <span class="head-tools"
+                ><button type="button" class="quiet small" id="retry" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-retry" /></svg>Retry now</button
+                ><span id="session-count" class="count"></span
+              ></span>
+            </div>
+            <div id="sessions"></div>
+            <p id="empty" class="aside" hidden>Your first saved session appears here after a reload or logout.</p>
+            <div id="delivery-summary" class="delivery-summary"></div>
           </section>
         </section>
         <section class="leaf records" aria-label="Character field notes">
+          <svg class="corner tl" aria-hidden="true"><use href="#i-corner" /></svg>
+          <svg class="corner tr" aria-hidden="true"><use href="#i-corner" /></svg>
+          <div class="ribbon" aria-hidden="true"></div>
           <div class="running-head">
-            <span id="entry-date">Field observations</span
-            ><span id="collector"></span>
+            <span id="entry-date">Field observations</span><span id="collector" class="collector"></span>
           </div>
           <section class="latest" aria-labelledby="latest-label">
             <label class="choose" for="character-select"
-              >Character journal<select id="character-select"></select
+              ><span class="sr-only">Character</span><select id="character-select"></select
             ></label>
-            <h2 id="latest-label">Character sheet</h2>
+            <h2 id="latest-label" class="sr-only">Character sheet</h2>
             <div id="character-sheet"></div>
             <figure id="portrait" hidden>
               <img id="character-image" alt="" />
               <figcaption>Battle.net character render</figcaption>
             </figure>
-            <p id="portrait-note" role="status"></p>
-            <h2 class="receipt-heading">In-game recording</h2>
-            <div id="buffer-report">Waiting for a character save.</div>
-            <h2 class="receipt-heading">Latest save read</h2>
-            <div id="read-report">Waiting for a character save.</div>
-            <figure id="route-view" hidden>
-              <canvas
-                width="500"
-                height="170"
-                aria-label="Path formed by the latest save’s map positions"
-              ></canvas>
+            <p id="portrait-note" class="aside" role="status"></p>
+            <div class="chapter">
+              <h2><svg class="icon" aria-hidden="true"><use href="#i-satchel" /></svg>Saddlebag</h2>
+              <div id="buffer-report">Waiting for a character save.</div>
+            </div>
+            <div class="chapter">
+              <h2><svg class="icon" aria-hidden="true"><use href="#i-quill" /></svg>Latest save</h2>
+              <div id="read-report">Waiting for a character save.</div>
+            </div>
+            <figure id="route-view" class="map" hidden>
+              <canvas width="560" height="220" aria-label="Path formed by the latest save’s map positions"></canvas>
               <figcaption></figcaption>
             </figure>
-          </section>
-          <section class="ledger">
-            <div class="section-head">
-              <h2>Session ledger</h2>
-              <span
-                ><button type="button" class="quiet" id="retry" hidden>
-                  Retry now</button
-                ><span id="session-count"></span
-              ></span>
-            </div>
-            <div id="sessions"></div>
-            <p id="empty" hidden>
-              Your first saved session will appear here after a reload or
-              logout.
-            </p>
-            <p id="delivery-summary" class="footnote"></p>
-            <p class="footnote">
-              Delivery receipts come from your local Alloy collector.
-            </p>
           </section>
         </section>
       </div>
@@ -114,31 +150,22 @@
     <dialog id="settings">
       <form id="config-form">
         <div class="dialoghead">
-          <h2>Companion settings</h2>
+          <h2><svg class="icon" aria-hidden="true"><use href="#i-cog" /></svg>Companion settings</h2>
           <button type="button" id="close" class="quiet">Close</button>
         </div>
         <fieldset>
           <legend>Real character</legend>
           <label>WoW client directory<input id="client" required /></label
           ><label
-            >Scan interval (seconds)<input
-              id="interval"
-              type="number"
-              min="1"
-              max="300"
-              required /></label
+            >Scan interval (seconds)<input id="interval" type="number" min="1" max="300" required /></label
           ><button class="button" type="submit">Save capture settings</button>
         </fieldset>
       </form>
       <form id="battle-form">
         <fieldset>
           <legend>Battle.net portraits</legend>
-          <p id="battle-state"></p>
-          <label
-            >Application client ID<input
-              id="battle-id"
-              autocomplete="off"
-              required /></label
+          <p id="battle-state" class="hint"></p>
+          <label>Application client ID<input id="battle-id" autocomplete="off" required /></label
           ><label
             >Application client secret<input
               id="battle-secret"
@@ -151,40 +178,25 @@
       <form id="cloud-form">
         <fieldset>
           <legend>Grafana Cloud</legend>
-          <label>Stack URL<input id="stack_url" type="url" required /></label
-          >
-          <label
-            >OpenTelemetry endpoint (ending in /otlp)<input
-              id="otlp_url"
-              type="url"
-              required
-          /></label>
+          <label>Stack URL<input id="stack_url" type="url" required /></label>
+          <label>OpenTelemetry endpoint (ending in /otlp)<input id="otlp_url" type="url" required /></label>
           <div class="split">
             <label>OTLP instance ID<input id="otlp_user" required /></label
             ><label
-              >Logs, metrics and traces write token<input
-                id="otlp_token"
-                type="password"
-                autocomplete="new-password"
+              >Logs, metrics and traces write token<input id="otlp_token" type="password" autocomplete="new-password"
             /></label>
           </div>
           <div class="actions">
             <button class="primary">Save and start collector</button
-            ><button type="button" class="button" id="start">
-              Start configured collector
-            </button><button type="button" class="button" id="test-cloud">
-              Test connection
-            </button>
+            ><button type="button" class="button" id="start">Start configured collector</button
+            ><button type="button" class="button" id="test-cloud">Test connection</button>
           </div>
         </fieldset>
       </form>
-      <form id="recovery" onsubmit="return false">
+      <form id="recovery">
         <fieldset>
           <legend>Recover from an archived save</legend>
-          <p class="hint">
-            The journal keeps recent healthy saves, WoW’s backup save and any rejected or repaired save on this
-            computer. Preview shows what a save would add before anything is imported.
-          </p>
+          <p class="hint">Recent healthy saves, WoW’s backup save and rejected saves stay on this computer. Preview before importing.</p>
           <label>Archived save<select id="archive"></select></label>
           <div class="actions">
             <button type="button" class="button" id="load-archives">List archived saves</button
