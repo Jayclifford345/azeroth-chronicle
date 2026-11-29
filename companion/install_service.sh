@@ -1,6 +1,7 @@
 #!/bin/sh
 # Start the Azeroth Chronicle journal at login on macOS, and restart it if it stops.
 #   companion/install_service.sh [--client PATH] [--runtime PATH] [--port N]
+#   companion/install_service.sh --status
 #   companion/install_service.sh --uninstall
 set -eu
 label=com.azeroth-chronicle.companion
@@ -11,7 +12,7 @@ port=8096
 domain="gui/$(id -u)"
 
 usage() {
-    sed -n '2,4s/^# \{0,1\}//p' "$0" >&2
+    sed -n '2,5s/^# \{0,1\}//p' "$0" >&2
     exit 2
 }
 
@@ -20,6 +21,16 @@ while [ $# -gt 0 ]; do
         --client) [ $# -ge 2 ] || usage; client=$2; shift 2 ;;
         --runtime) [ $# -ge 2 ] || usage; runtime=$2; shift 2 ;;
         --port) [ $# -ge 2 ] || usage; port=$2; shift 2 ;;
+        --status)
+            if [ ! -f "$plist" ]; then echo "Not installed."; exit 1; fi
+            if info=$(launchctl print "$domain/$label" 2>/dev/null); then
+                printf '%s\n' "$info" | grep -E '^[[:space:]]*(state|pid|runs|last exit code) = ' | sed 's/^[[:space:]]*//'
+                echo "Journal: http://127.0.0.1:$(plutil -extract ProgramArguments.8 raw "$plist" 2>/dev/null || echo "$port")"
+            else
+                echo "Installed at $plist but not loaded. Log out and in, or run this installer again."
+                exit 1
+            fi
+            exit 0 ;;
         --uninstall)
             launchctl bootout "$domain/$label" 2>/dev/null || true
             rm -f "$plist"

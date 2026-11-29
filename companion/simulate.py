@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from journal import note_read
+from journal import SIMULATED, note_read
 from read_recording import read_file, session_key, write_sessions
 from simulation.journey import CHAPTERS, SAMPLES
 
@@ -46,7 +46,9 @@ def simulate(example, output):
         if proc.returncode:
             raise ValueError("The simulated addon stopped: " + proc.stderr.decode(errors="replace")[:240])
         sessions, events = read_file(save)
-        new = write_sessions(output, sessions, events)
+        # Simulations stay local. The exporter reads only top-level files, so sending
+        # one to Grafana Cloud is an explicit choice in the journal.
+        new = write_sessions(output / SIMULATED, sessions, events)
         note_read(output, sessions, events, new, "simulated")
     if example == "journey":
         # Optional local atlas projection. The companion is its only source of runs.

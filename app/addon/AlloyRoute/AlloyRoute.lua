@@ -2,8 +2,11 @@
 -- The saved string uses ASCII delimiters and percent-encoded UTF-8 text, so
 -- readers never need to evaluate Lua. companion/FORMAT.md documents every row.
 local MAX_ROWS, MAX_BYTES = 4096, 1000000
-local FOOTER_RESERVE = 32 -- ";e|<10-digit time>|<row count>" plus margin
+-- The longest footer, ";e|<10-digit time>|4096|logout", is 25 bytes.
+local FOOTER_RESERVE = 32
 local TICK_SECONDS = 10
+local CODE_MODULUS = 4294967291 -- largest prime below 2^32; see checkpointCode
+local PACE_WINDOW, PACE_MINIMUM, NUDGE_SECONDS = 600, 120, 300
 local regions = { [1] = "us", [2] = "kr", [3] = "eu", [4] = "tw", [5] = "cn" }
 
 local pending = {}     -- rows written this UI session, joined into the save at logout
@@ -16,6 +19,10 @@ local full = false -- the last segment stopped because the next row did not fit
 local openNpc, lastNpcKey, lastNpcAt = nil, nil, 0
 local quests, recent = {}, {}
 local interactionNames = {}
+local pace = {}        -- {GetTime(), rows, bytes} samples from the ticker, oldest first
+local lastNudge        -- GetTime() of the last out-of-combat save reminder
+local savedName        -- character in the last saved session header
+local codeFor, code    -- the saved string the cached clear code was computed for
 
 local function say(message)
     print("|cffe7c58bAzeroth Chronicle|r " .. message)
@@ -52,6 +59,49 @@ end
 
 local function usedRows()
     return savedRows + (segment and segment.count or 0)
+end
+
+local function fullness()
+    return math.max(usedRows() / MAX_ROWS, usedBytes() / MAX_BYTES)
+end
+
+-- Minutes until the closer limit at the rate of the last ten minutes, and that limit.
+local function minutesLeft()
+    local first, last = pace[1], pace[#pace]
+    if not first or last[1] - first[1] < PACE_MINIMUM then return end
+    local span = last[1] - first[1]
+    local rowRate, byteRate = (last[2] - first[2]) / span, (last[3] - first[3]) / span
+    local seconds, limit
+    if rowRate > 0 then
+        seconds, limit = math.max(0, MAX_ROWS - usedRows()) / rowRate, "row limit"
+    end
+    if byteRate > 0 then
+        local bytes = math.max(0, MAX_BYTES - FOOTER_RESERVE - usedBytes()) / byteRate
+        if not seconds or bytes < seconds then seconds, limit = bytes, "1 MB limit" end
+    end
+    if not seconds then return end
+    return math.max(1, math.floor(seconds / 60 + 0.5)), limit
+end
+
+local function samplePace()
+    local now = GetTime()
+    pace[#pace + 1] = { now, usedRows(), usedBytes() }
+    while pace[1][1] < now - PACE_WINDOW do table.remove(pace, 1) end
+end
+
+-- Polynomial hash of the saved string, identical to checkpoint_code in
+-- companion/read_recording.py. Every intermediate value is below 2^37, so
+-- Lua 5.1 doubles keep it exact. Formatted in halves to avoid a 32-bit %x.
+local function checkpointCode(saved)
+    if saved == codeFor then return code end
+    local value = 0
+    for i = 1, #saved, 4096 do
+        local bytes = { string.byte(saved, i, i + 4095) }
+        for j = 1, #bytes do value = (value * 31 + bytes[j]) % CODE_MODULUS end
+    end
+    codeFor = saved
+    code = string.format("%04x%04x", math.floor(value / 65536), value % 65536)
+    return code
 end
 
 -- Visible while this character has a recording to save or export.
@@ -106,7 +156,9 @@ end
 
 local function refreshPanel()
     local rows, bytes = usedRows(), usedBytes()
-    local fraction = math.max(rows / MAX_ROWS, bytes / MAX_BYTES)
+    local fraction = fullness()
+    local percent = math.min(100, math.floor(fraction * 100))
+    local minutes, limit = minutesLeft()
     local stage = 0
     if fraction >= 1 or full then
         stage = 3
@@ -120,7 +172,8 @@ local function refreshPanel()
         if stage == 3 then
             say("Recording full. Recording stopped. Click Save & Reload to write it to disk.")
         elseif stage == 2 then
-            say("Recording is at least 80% full. Click Save & Reload when convenient.")
+            local estimate = minutes and string.format(", about %d min left at this pace (%s is closer)", minutes, limit) or ""
+            say(string.format("Recording is %d%% full%s. Click Save & Reload when convenient.", percent, estimate))
         else
             say("You have a sizeable recording. Click Save & Reload when convenient.")
         end
@@ -128,9 +181,9 @@ local function refreshPanel()
     local state = segment and "Recording" or (#pending > 0 and "Ready to save" or "Paused")
     if stage == 3 then state = "Full" end
     title:SetText("Azeroth Chronicle - " .. state)
-    local percent = math.min(100, math.floor(fraction * 100))
     local unit = rows == 1 and "row" or "rows"
     local usage = string.format("%d %s  ·  %.1f KiB  ·  %d%% full", rows, unit, bytes / 1024, percent)
+    if stage == 2 and minutes then usage = string.format("%d%% full  ·  ~%d min left", percent, minutes) end
     if exportRequested then usage = "If still here, type /reload to save." end
     details:SetText(usage)
     if stage >= 2 then details:SetTextColor(1, 0.72, 0.25) else details:SetTextColor(1, 1, 1) end
@@ -168,7 +221,7 @@ local function record(kind, ...)
     if not append(table.concat(fields, "|"), true) then
         segment.seq = segment.seq - 1
         segment.full, full = true, true
-        finish()
+        finish("full")
         return false
     end
     segment.count = segment.count + 1
@@ -310,14 +363,15 @@ local function snapshot(force, levelOverride)
     record("s", body)
 end
 
-finish = function()
+-- reason is save, logout, stop or full; companion/FORMAT.md describes each.
+finish = function(reason)
     if not segment then return end
     if timer then
         timer:Cancel()
         timer = nil
     end
     -- The footer always fits: append() kept FOOTER_RESERVE bytes free.
-    local footer = "e|" .. int(GetServerTime()) .. "|" .. segment.count
+    local footer = "e|" .. int(GetServerTime()) .. "|" .. segment.count .. "|" .. reason
     pending[#pending + 1] = footer
     pendingBytes = pendingBytes + #footer + 1
     savedRows = savedRows + segment.count
@@ -690,6 +744,7 @@ local function start()
     indexItemEffects()
     segment.meterBaseline = meterSessions()
     lastZone, lastBody, reminder, exportRequested, full = nil, nil, 0, false, false
+    pace = {}
     for slot, body in ipairs(baseline) do
         if not gear[slot] then segment.retryGear[slot] = false end
         record("b", body)
@@ -704,6 +759,7 @@ local function start()
     if not segment then return end
     timer = C_Timer.NewTicker(TICK_SECONDS, function()
         if not segment then return end
+        samplePace()
         if segment.bagsChanged then indexItemEffects() end
         for slot, hasCurrent in pairs(segment.retryGear) do
             gearChange(slot, hasCurrent)
@@ -781,16 +837,35 @@ local function quest(kind, id, xpReward, moneyReward)
         cached.unitType or "", cached.npcId or "", cached.name or "")
 end
 
+-- Removes only the sessions saved before this UI session. Pending rows and
+-- the active segment are kept and written at the next logout.
+local function dropSaved(message)
+    AlloyRouteRecording, AlloyRouteExportedBytes, savedBytes = nil, nil, 0
+    savedRows = savedRows - loadedRows
+    loadedRows, reminder, exportRequested, full = 0, 0, false, false
+    say(message)
+    if AlloyRouteAutoRecord and not segment and #pending == 0 then start() end
+    refreshPanel()
+end
+
 local function clearRecording()
     if not canClearSaved() then
         return say(savedBytes > 0 and "Click Save & Reload before clearing these recordings." or "Nothing to clear.")
     end
-    AlloyRouteRecording, AlloyRouteExportedBytes, savedBytes = nil, nil, 0
-    savedRows = savedRows - loadedRows
-    loadedRows, reminder, exportRequested, full = 0, 0, false, false
-    say("Cleared the previously saved sessions for this character.")
-    if AlloyRouteAutoRecord and not segment and #pending == 0 then start() end
-    refreshPanel()
+    dropSaved("Cleared the previously saved sessions for this character.")
+end
+
+-- The journal shows this code once it has delivered every saved session. A
+-- match proves the companion read these exact bytes, so no export lock applies.
+local function clearWithCode(given)
+    local saved = AlloyRouteRecording
+    if savedBytes == 0 or type(saved) ~= "string" or saved == "" then return say("Nothing to clear.") end
+    if given:gsub("[%s%-]", "") ~= checkpointCode(saved) then
+        return say("That code doesn't match this character's saved recording. Copy a fresh code from the journal after it reads your latest save.")
+    end
+    local name = savedName or (readable(UnitName("player")) and UnitName("player")) or "this character"
+    dropSaved(string.format("Cleared %d saved %s for %s.%s", loadedRows, loadedRows == 1 and "row" or "rows",
+        name, segment and " Recording continues." or ""))
 end
 
 StaticPopupDialogs.ALLOYROUTE_CLEAR = {
@@ -810,7 +885,7 @@ SlashCmdList.ALLOYROUTE = function(input)
         start()
     elseif cmd == "stop" then
         AlloyRouteAutoRecord = false
-        if segment then snapshot(true); finish() end
+        if segment then snapshot(true); finish("stop") end
         refreshPanel()
         say("Stopped. Click Save & Reload or log out to write your recording to disk.")
     elseif cmd == "clear" then
@@ -823,9 +898,14 @@ SlashCmdList.ALLOYROUTE = function(input)
         end
     elseif cmd == "clear confirm" then
         clearRecording()
+    elseif cmd:sub(1, 6) == "clear " then
+        clearWithCode(cmd:sub(7))
     elseif cmd == "status" then
-        say(string.format("%s. %d rows, %.1f KiB of %d KiB.", segment and "Recording" or "Stopped",
-            usedRows(), usedBytes() / 1024, MAX_BYTES / 1024))
+        local minutes, limit = minutesLeft()
+        local estimate = segment and minutes
+            and string.format(" About %d min left at this pace (%s is closer).", minutes, limit) or ""
+        say(string.format("%s. %d rows, %.1f KiB of %d KiB, %d%% full.%s", segment and "Recording" or "Stopped",
+            usedRows(), usedBytes() / 1024, MAX_BYTES / 1024, math.min(100, math.floor(fullness() * 100)), estimate))
     else
         say((segment and "Recording. " or "") .. "Commands: /chronicle start, stop, status, clear.")
     end
@@ -856,9 +936,14 @@ events:SetScript("OnEvent", function(_, event, ...)
         local saved = AlloyRouteRecording
         if type(saved) ~= "string" then AlloyRouteRecording, saved = nil, "" end
         savedBytes = #saved
+        local header, footer
         for row in saved:gmatch("[^;]+") do
             local kind = row:sub(1, 2)
-            if kind ~= "v1" and kind ~= "v2" and kind ~= "e|" then
+            if kind == "v2" then
+                header, footer = row, nil
+            elseif kind == "e|" then
+                footer = row
+            elseif kind ~= "v1" then
                 savedRows = savedRows + 1
             end
         end
@@ -870,6 +955,16 @@ events:SetScript("OnEvent", function(_, event, ...)
         if savedBytes > 0 then
             reminder = 3 -- capacity warnings are for the session being recorded
             refreshPanel()
+            -- A receipt for the most recent session WoW wrote to disk.
+            local name = header and select(7, strsplit("|", header))
+            local ended, rows
+            if footer then ended, rows = footer:match("^e|(%d+)|(%d+)") end
+            if name and name ~= "" and ended then
+                savedName = name:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+                rows = tonumber(rows)
+                say(string.format("%s · %s · %d %s saved", savedName, date("%H:%M", tonumber(ended)), rows,
+                    rows == 1 and "row" or "rows"))
+            end
             local hint = canClearSaved() and "Check delivery in the companion before clearing." or "Click Save & Reload to unlock Clear."
             say(string.format("%d previously saved rows. %s", savedRows, hint))
         end
@@ -881,7 +976,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         if segment then
             armor(true)
             snapshot(false)
-            finish()
+            finish(exportRequested and "save" or "logout")
         end
         if #pending > 0 then AlloyRouteExportedBytes = nil end
         commit()
@@ -905,6 +1000,15 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "CHAT_MSG_LOOT" then loot((...), select(11, ...))
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         combat(event == "PLAYER_REGEN_DISABLED", false)
+        -- Leaving combat is a natural pause for a save once the buffer is nearly full.
+        local now = GetTime()
+        if event == "PLAYER_REGEN_ENABLED" and segment and not exportRequested and fullness() >= 0.8
+                and (not lastNudge or now - lastNudge >= NUDGE_SECONDS) then
+            lastNudge = now
+            local minutes = minutesLeft()
+            say(string.format("Out of combat: recording is %d%% full%s. A good moment to Save & Reload.",
+                math.min(100, math.floor(fullness() * 100)), minutes and string.format(", about %d min left", minutes) or ""))
+        end
     elseif event == "UNIT_PET" then
         local unit = ...
         if readable(unit) and unit == "player" then samplePet() end

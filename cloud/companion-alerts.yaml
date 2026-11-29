@@ -24,3 +24,23 @@ groups:
           description: >-
             The oldest undelivered session was exported {{ $value | humanizeDuration }} ago.
             The companion keeps retrying. Check the Cloud connection in the journal settings.
+      - alert: AzerothChroniclePartialDelivery
+        expr: max(wow_companion_partial_sessions) > 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: Grafana Cloud accepted only part of a recorded session.
+          description: >-
+            {{ $value }} sessions had records refused inside an otherwise accepted batch. The full record stays in
+            the local export. Review the session in the journal and mark it reviewed.
+      - alert: AzerothChronicleDeliveryUncertain
+        expr: max(wow_companion_uncertain_batches) > 0
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: A batch may have been delivered without a recorded acknowledgement.
+          description: >-
+            The exporter stopped or lost the reply while sending. It resends the identical batch. This alert
+            persists only if the resend keeps failing.

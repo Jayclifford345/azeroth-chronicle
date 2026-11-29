@@ -144,6 +144,31 @@ def metrics(header, rows, timestamp):
     yield envelope("Metrics", measures, header)
 
 
+SUMMARY_SIGNAL = "session_summary_logs"
+SUMMARY_FIELDS = ("xp_gain", "xp_per_hour", "net_copper", "combat_seconds", "combat_entries", "damage_dealt",
+                  "damage_taken", "gear_swaps", "quest_accepts", "quest_turn_ins", "level", "duration_seconds")
+
+
+def summary_log(header, rows):
+    """One log record at the session's gameplay end, so per-session progression plots at play time."""
+    stats = session_summary(header, rows)
+    ended = header["ts"] + header["duration_seconds"]
+    body = {"type": "session_summary", "time": header["ended"], "ts": ended,
+            **{k: header[k] for k in ("session_id", "region", "realm", "character", "player_guid")},
+            **{k: stats[k] for k in SUMMARY_FIELDS if k in stats}}
+    if "end_reason" in header:
+        body["end_reason"] = header["end_reason"]
+    tags = {k: header[k] for k in ("region", "realm", "character")}
+    tags.update(type="session_summary", session_id=header["session_id"], source="alloyroute-v2")
+    record = {"timeUnixNano": str(ended * 10**9 + MAX_SEQ_OFFSET), "attributes": attributes(tags),
+              "body": {"stringValue": json.dumps(body, ensure_ascii=False)}}
+    return {"resourceLogs": [{"resource": {"attributes": attributes({"service.name": SERVICE})},
+            "scopeLogs": [{"scope": {"name": SERVICE}, "logRecords": [record]}]}]}
+
+
+MAX_SEQ_OFFSET = 4097  # after every recorded row in the session's final second
+
+
 GROWTH_SIGNAL = "progression_metrics"
 GROWTH_NAMES = {"wow_addon_session_" + k for k in ("xp_gain", "xp_per_hour", "net_copper")}
 TRACE_SIGNAL = "activity_traces_v2"
@@ -289,13 +314,67 @@ RETRY_NOW = "retry-now"
 
 
 def post(endpoint, signal, payload):
+    """Send one OTLP batch. Returns (rejected, reason) when the collector accepted only part of it."""
     request = Request(endpoint.rstrip("/") + "/v1/" + signal, data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json", "Accept": "application/json"})
     with urlopen(request, timeout=45) as reply:
         status = json.loads(reply.read() or b"{}").get("partialSuccess", {})
-    if any(int(status.get(k, 0)) for k in ("rejectedDataPoints", "rejectedSpans", "rejectedLogRecords")):
-        detail = server_text(status.get("errorMessage", ""))
-        raise Rejected(f"Collector rejected part of the {signal} batch" + (f" · {detail}" if detail else ""))
+    rejected = sum(int(status.get(k, 0)) for k in ("rejectedDataPoints", "rejectedSpans", "rejectedLogRecords"))
+    if rejected:
+        return rejected, server_text(status.get("errorMessage", "")) or "No reason given."
+    return None
+
+
+def batch_size(payload):
+    """Records in a batch: log records, spans or metric data points."""
+    total = 0
+    for kind, scope, items in (("resourceLogs", "scopeLogs", "logRecords"), ("resourceSpans", "scopeSpans", "spans"),
+                               ("resourceMetrics", "scopeMetrics", "metrics")):
+        for resource in payload.get(kind, []):
+            for group in resource.get(scope, []):
+                for item in group.get(items, []):
+                    total += len(item["gauge"]["dataPoints"]) if items == "metrics" else 1
+    return total
+
+
+# A send that fails without a reply, or never records its result, might still have reached the
+# collector. It is retried with the identical payload, so a duplicate has the same identity.
+UNCERTAIN = (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
+
+
+def send(db, key, signal, batch, endpoint, route, payload):
+    """Post a batch with a durable in-flight marker, then record partial acceptance if any."""
+    body = json.dumps(payload, sort_keys=True).encode()
+    digest = hashlib.sha256(body).hexdigest()
+    with db:
+        db.execute("INSERT OR REPLACE INTO inflight VALUES (?,?,?,?,?)", (key, signal, batch, digest, time.time()))
+    try:
+        partial = post(endpoint, route, payload)
+    except BaseException as exc:
+        reason = getattr(exc, "reason", exc)
+        with db:
+            if isinstance(exc, UNCERTAIN) or isinstance(reason, UNCERTAIN):
+                adopt_inflight(db)
+            else:
+                db.execute("DELETE FROM inflight WHERE session=? AND signal=?", (key, signal))
+        raise
+    with db:
+        if isinstance(partial, tuple):
+            rejected, reason = partial
+            db.execute("INSERT OR REPLACE INTO partial VALUES (?,?,?,?,?,?,?,?)",
+                       (key, signal, batch, rejected, batch_size(payload), reason, body.decode(), time.time()))
+            logging.warning("Collector accepted %d of %d records in %s batch %s for %s: %s",
+                            batch_size(payload) - rejected, batch_size(payload), signal, batch, key, reason)
+        db.execute("DELETE FROM inflight WHERE session=? AND signal=?", (key, signal))
+        db.execute("UPDATE uncertain SET resolved_at=?, outcome=CASE WHEN digest=? THEN 'identical' ELSE 'changed' END "
+                   "WHERE session=? AND signal=? AND batch=? AND resolved_at IS NULL",
+                   (time.time(), digest, key, signal, batch))
+
+
+def adopt_inflight(db):
+    """Turn sends whose outcome is unknown into uncertain deliveries to reconcile on the next attempt."""
+    db.execute("INSERT OR IGNORE INTO uncertain SELECT session, signal, batch, digest, at, NULL, NULL FROM inflight")
+    db.execute("DELETE FROM inflight")
 
 
 def retry_after(value):
@@ -371,11 +450,13 @@ def deliver_logs(db, path, header, endpoint, cursor):
                 tags.update(type=row["type"], session_id=header["session_id"], source="alloyroute-v2")
                 records.append({"timeUnixNano": str(row["ts_ns"]), "attributes": attributes(tags),
                                 "body": {"stringValue": line.decode().rstrip("\r\n")}})
-            post(endpoint, "logs", {"resourceLogs": [{"resource": {"attributes": resource},
-                 "scopeLogs": [{"scope": {"name": SERVICE}, "logRecords": records}]}]})
+            send(db, path.stem, "logs", cursor, endpoint, "logs",
+                 {"resourceLogs": [{"resource": {"attributes": resource},
+                  "scopeLogs": [{"scope": {"name": SERVICE}, "logRecords": records}]}]})
+            cursor = stream.tell()
             with db:
                 db.execute("INSERT OR REPLACE INTO delivery VALUES (?, 'logs', ?)",
-                           (path.stem, stream.tell() if stream.tell() < size else -1))
+                           (path.stem, cursor if cursor < size else -1))
 
 
 def deliver(db, path, signal, endpoint):
@@ -389,15 +470,21 @@ def deliver(db, path, signal, endpoint):
     start = checkpoint[0] if checkpoint else 0
     if start == -1:
         return
+    delivery_tables(db)
     if signal == "logs":
         deliver_logs(db, path, header, endpoint, start)
         return
-    if signal in ("checkpoint_metrics", GROWTH_SIGNAL):
+    if signal == SUMMARY_SIGNAL:
+        batches = [summary_log(header, rows)]
+    elif signal in ("checkpoint_metrics", GROWTH_SIGNAL):
         with db:
             prior = db.execute("SELECT stamp FROM checkpoint WHERE session=?", (key,)).fetchone()
             now = time.time_ns() // 1_000_000 * 1_000_000
-            # Refresh a pending checkpoint after an extended collector outage.
-            if prior is None or now - prior[0] > 3600 * 10**9:
+            unsure = db.execute("SELECT 1 FROM uncertain WHERE session=? AND signal=? AND resolved_at IS NULL",
+                                (key, signal)).fetchone()
+            # Refresh a pending checkpoint after an extended collector outage, unless an earlier
+            # send may have arrived. Then the identical timestamp lets the backend see a duplicate.
+            if prior is None or (now - prior[0] > 3600 * 10**9 and not unsure):
                 previous = db.execute("SELECT MAX(stamp) FROM checkpoint").fetchone()[0] or 0
                 stamp = max(now, previous + 1_000_000)
                 db.execute("INSERT OR REPLACE INTO checkpoint VALUES (?,?)", (key, stamp))
@@ -411,10 +498,11 @@ def deliver(db, path, signal, endpoint):
             batches = [batch] if scope["metrics"] else []
     else:
         batches = traces(header, rows)
+    route = {TRACE_SIGNAL: "traces", SUMMARY_SIGNAL: "logs"}.get(signal, "metrics")
     for i, payload in enumerate(batches):
         if i < start:
             continue
-        post(endpoint, "traces" if signal == TRACE_SIGNAL else "metrics", payload)
+        send(db, key, signal, i, endpoint, route, payload)
         with db:
             db.execute("INSERT OR REPLACE INTO delivery VALUES (?, ?, ?)", (key, signal, i + 1))
     with db:
@@ -433,6 +521,12 @@ def delivery_tables(db):
             db.execute(f"ALTER TABLE attempt ADD COLUMN {name} {kind}")
     db.execute("CREATE TABLE IF NOT EXISTS tail (session TEXT PRIMARY KEY, bytes INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS health (id INTEGER PRIMARY KEY, at REAL, ready INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS inflight (session TEXT, signal TEXT, batch INTEGER, digest TEXT, at REAL,"
+               " PRIMARY KEY(session, signal))")
+    db.execute("CREATE TABLE IF NOT EXISTS uncertain (session TEXT, signal TEXT, batch INTEGER, digest TEXT,"
+               " first_at REAL, resolved_at REAL, outcome TEXT, PRIMARY KEY(session, signal, batch))")
+    db.execute("CREATE TABLE IF NOT EXISTS partial (session TEXT, signal TEXT, batch INTEGER, rejected INTEGER,"
+               " total INTEGER, reason TEXT, payload TEXT, at REAL, PRIMARY KEY(session, signal, batch))")
 
 
 def observe_collector(db, positions, endpoint, folder):
@@ -477,6 +571,8 @@ def scan(db, folder, endpoint, retry_now=None):
             signals.append("logs")
         if (path.stem, "checkpoint_metrics") in done and (path.stem, GROWTH_SIGNAL) not in done:
             signals.append(GROWTH_SIGNAL)
+        if (path.stem, SUMMARY_SIGNAL) not in done:
+            signals.append(SUMMARY_SIGNAL)
         if not signals:
             continue
         try:
@@ -498,8 +594,16 @@ def scan(db, folder, endpoint, retry_now=None):
                                " VALUES (?,?,?,?,NULL,0,NULL,0)", (path.stem, signal, started, time.time()))
                 logging.info("Sent %s for %s", signal, path.name)
             except (OSError, ValueError, KeyError, StopIteration) as exc:
-                waiting.add(path.stem)
                 reason, permanent, wait = describe(exc)
+                if signal == SUMMARY_SIGNAL and permanent:
+                    # Derived from the session file and optional. A stack that refuses it (for example
+                    # because the session is older than it accepts) should not hold the session.
+                    with db:
+                        db.execute("INSERT OR REPLACE INTO delivery VALUES (?, ?, -1)", (path.stem, signal))
+                        db.execute("INSERT OR REPLACE INTO attempt (session, signal, at, ack, error, failures, next_at,"
+                                   " permanent) VALUES (?,?,?,NULL,?,1,NULL,2)", (path.stem, signal, started, reason))
+                    continue
+                waiting.add(path.stem)
                 failures = previous.get((path.stem, signal), 0) + 1
                 delay = ATTENTION_DELAY if permanent else min(RETRY_BASE * 2 ** min(failures - 1, 16), RETRY_MAX)
                 with db:
@@ -514,27 +618,64 @@ def scan(db, folder, endpoint, retry_now=None):
 COMPANION_SERVICE = "wow-alloyroute-companion"
 
 
+def reviewed_partials(folder):
+    """Partial deliveries a person has reviewed in the journal, read through the read-only export mount."""
+    journal = folder / ".journal.sqlite"
+    try:
+        db = sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True, timeout=1)
+        try:
+            return set(db.execute("SELECT session, signal, batch FROM partial_review"))
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return set()
+
+
 def companion_metrics(db, folder, waiting, now=None):
     """Bounded gauges about the exporter itself, so a Cloud alert can spot a stalled pipeline."""
     now = time.time() if now is None else now
     live = {p.stem: p for p in folder.glob("*.jsonl")}
     retrying = blocked = 0
-    for key, permanent in db.execute("SELECT session, permanent FROM attempt WHERE error IS NOT NULL"):
+    for key, permanent in db.execute("SELECT session, permanent FROM attempt WHERE error IS NOT NULL"
+                                     " AND permanent < 2"):
         if key in live:
             blocked += bool(permanent)
             retrying += not permanent
+    partial = len({key for key, signal, batch in db.execute("SELECT session, signal, batch FROM partial")
+                   if (key, signal, batch) not in reviewed_partials(folder)})
+    uncertain = db.execute("SELECT COUNT(*) FROM uncertain WHERE resolved_at IS NULL").fetchone()[0]
     exported = [live[k].stat().st_mtime for k in waiting if k in live]
     last_ack = db.execute("SELECT MAX(ack) FROM attempt").fetchone()[0]
     values = {"exported_sessions": len(live), "pending_sessions": len(exported),
               "retrying_deliveries": retrying, "blocked_deliveries": blocked,
-              "oldest_pending_seconds": int(now - min(exported)) if exported else 0}
+              "oldest_pending_seconds": int(now - min(exported)) if exported else 0,
+              "partial_sessions": partial, "uncertain_batches": uncertain}
     if last_ack:
         values["last_ack_timestamp_seconds"] = int(last_ack)
     stamp = str(int(now) * 10**9)
     measures = [{"name": "wow_companion_" + name, "gauge": {"dataPoints": [{"timeUnixNano": stamp, "asInt": str(value)}]}}
                 for name, value in values.items()]
+    # One series per signal family. Character names, sessions and errors stay out of labels.
+    points = [{"timeUnixNano": stamp, "asInt": str(int(at)), "attributes": attributes({"signal": family})}
+              for family, at in last_delivery(db).items()]
+    if points:
+        measures.append({"name": "wow_companion_last_delivery_timestamp_seconds", "gauge": {"dataPoints": points}})
     return {"resourceMetrics": [{"resource": {"attributes": attributes({"service.name": COMPANION_SERVICE})},
              "scopeMetrics": [{"scope": {"name": COMPANION_SERVICE}, "metrics": measures}]}]}
+
+
+FAMILY = {"logs": "logs", "checkpoint_metrics": "metrics", GROWTH_SIGNAL: "metrics", TRACE_SIGNAL: "traces",
+          SUMMARY_SIGNAL: "logs"}
+
+
+def last_delivery(db):
+    """Latest acknowledgement for logs, metrics and traces."""
+    latest = {}
+    for signal, ack in db.execute("SELECT signal, MAX(ack) FROM attempt WHERE ack IS NOT NULL GROUP BY signal"):
+        family = FAMILY.get(signal)
+        if family:
+            latest[family] = max(latest.get(family, 0), ack)
+    return latest
 
 
 def report_health(db, folder, endpoint, waiting):
@@ -551,6 +692,9 @@ if __name__ == "__main__":
                " PRIMARY KEY(session, signal))")
     db.execute("CREATE TABLE IF NOT EXISTS checkpoint (session TEXT PRIMARY KEY, stamp INTEGER)")
     delivery_tables(db)
+    with db:
+        # Sends still marked in flight did not record a result before the exporter stopped.
+        adopt_inflight(db)
     reported = 0
     heartbeat = Path("/tmp/heartbeat")
     while True:

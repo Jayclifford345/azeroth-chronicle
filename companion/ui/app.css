@@ -618,3 +618,55 @@ input {
 #retry {
   margin-right: 10px;
 }
+
+#cloud-problem,
+.attention {
+  color: #8f2f1f;
+  font-weight: 600;
+}
+.clear-command {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.clear-command code {
+  font-size: 13px;
+  padding: 2px 6px;
+  background: rgba(131, 90, 41, 0.12);
+}
+.hint,
+#delivery-summary {
+  font-size: 12px;
+  color: var(--muted);
+}
+.receipt-line {
+  font-weight: 650;
+}
+.stages {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+}
+.stage {
+  padding: 1px 8px;
+  border: 1px solid rgba(131, 90, 41, 0.4);
+  color: var(--muted);
+}
+.stage.done {
+  color: #3b5c41;
+  border-color: #3b5c41;
+}
+.gap {
+  font-size: 13px;
+  padding: 6px 0 6px 10px;
+  border-left: 3px dashed rgba(131, 90, 41, 0.45);
+  margin: 4px 0;
+  color: var(--muted);
+}
+.gap.save_rejected {
+  border-left-color: #8f2f1f;
+}
+.gap button {
+  margin-left: 8px;
+}

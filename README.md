@@ -12,7 +12,7 @@ The addon records observations in your character’s save. When you reload or lo
 
 | Where to look | What you can see |
 | --- | --- |
-| Companion journal | Select a character to see how full their in-game recording is and whether it is safe to clear, their latest stats, active pet, route sketch, last quest, gear change and delivery receipts. An optional Battle.net portrait shows the selected character. |
+| Companion journal | Select a character to see how full their in-game recording is and whether it is safe to clear, with a one-line clear command. Recover sessions from archived saves, and see why there are gaps between sessions. Also see their latest stats, active pet, route sketch, last quest, gear change and delivery receipts. An optional Battle.net portrait shows the selected character. |
 | Journey dashboard | Chart health, resources, experience, copper, pet health and combat damage at gameplay time. Follow positions and combat through a session trace. Inspect starting gear, each swap, armour changes, quests, loot and active pet history at gameplay time. The travel and crafting table shows Hearthstone casts, item effects and crafted items with their observed positions. |
 | Progression dashboard | Follow experience and copper during play. Compare XP gained, XP per hour and net copper across saves. Look up observed skill ranks and faction standing. |
 

@@ -122,8 +122,9 @@ class DeliveryJournal(Workspace):
     def test_simulated_journey_crosses_reload(self):
         folder = self.tmp / "exports"
         simulate("journey", folder)
+        self.assertFalse(list(folder.glob("*.jsonl")), "simulations stay out of the delivery queue")
         sessions = []
-        for file in folder.glob("*.jsonl"):
+        for file in (folder / "simulated").glob("*.jsonl"):
             sessions.append([json.loads(line) for line in file.read_text().splitlines()])
         self.assertEqual(len(sessions), 2)
         sessions.sort(key=lambda s: s[0]["ts"])

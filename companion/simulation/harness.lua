@@ -10,9 +10,10 @@ math.random = function(low, high)
     return low + (draws * 40503) % (high - low + 1)
 end
 unpack = unpack or table.unpack -- WoW and LuaJIT are Lua 5.1
+date = date or os.date -- WoW exposes os.date as the global date
 
 SECRET = setmetatable({}, { __tostring = function() return "<secret>" end })
-H = { now = 1790000000, uptime = 1000, messages = {}, state = {}, frames = {}, timers = {} }
+H = { now = 1790000000, uptime = 1000, messages = {}, state = {}, frames = {}, fonts = {}, timers = {} }
 local S = H.state
 
 function issecretvalue(value) return value == SECRET end
@@ -39,7 +40,12 @@ local function newWidget()
     return setmetatable({ scripts = {}, events = {} }, widget)
 end
 function widget:CreateTexture() return newWidget() end
-function widget:CreateFontString() return newWidget() end
+-- Font strings in creation order, so scenarios can read the panel's text.
+function widget:CreateFontString()
+    local font = newWidget()
+    table.insert(H.fonts, font)
+    return font
+end
 function CreateFrame()
     local frame = newWidget()
     table.insert(H.frames, frame)
@@ -138,7 +144,7 @@ end
 
 -- Load the addon as the client does: fresh code, then saved variables, then ADDON_LOADED.
 function H.load()
-    H.frames, H.timers, SlashCmdList = {}, {}, {}
+    H.frames, H.fonts, H.timers, SlashCmdList = {}, {}, {}, {}
     dofile(addonPath)
     H.fire("ADDON_LOADED", "AlloyRoute")
 end
@@ -152,10 +158,27 @@ function H.click(label)
     end
 end
 
+-- Optional: write every saved generation as WoW would, for tests of missed saves.
+-- ALLOYROUTE_GENERATIONS names a folder; each reload or logout writes gen<N>.lua there.
+H.generation = 0
+function H.persist()
+    local folder = os.getenv("ALLOYROUTE_GENERATIONS")
+    if not folder then return end
+    H.generation = H.generation + 1
+    local file = assert(io.open(folder .. "/gen" .. H.generation .. ".lua", "w"))
+    if H.saved ~= nil then
+        file:write("\nAlloyRouteRecording = ", string.format("%q", H.saved), "\n")
+    else
+        file:write("\nAlloyRouteRecording = nil\n")
+    end
+    file:close()
+end
+
 -- Save & Reload or /reload: PLAYER_LOGOUT, write saved variables, load again.
 function H.reload()
     H.fire("PLAYER_LOGOUT")
     H.saved = AlloyRouteRecording
+    H.persist()
     H.advance(5)
     AlloyRouteRecording = H.saved
     H.load()
@@ -165,6 +188,7 @@ end
 function H.logout()
     H.fire("PLAYER_LOGOUT")
     H.saved = AlloyRouteRecording
+    H.persist()
 end
 
 function H.character(values)

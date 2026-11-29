@@ -57,6 +57,7 @@
             </div>
             <p id="reader-error" role="status"></p>
             <div id="notice" role="status"></div>
+            <p id="cloud-problem" role="alert" hidden></p>
           </section>
         </section>
         <section class="leaf records" aria-label="Character field notes">
@@ -102,6 +103,7 @@
               Your first saved session will appear here after a reload or
               logout.
             </p>
+            <p id="delivery-summary" class="footnote"></p>
             <p class="footnote">
               Delivery receipts come from your local Alloy collector.
             </p>
@@ -174,6 +176,22 @@
               Test connection
             </button>
           </div>
+        </fieldset>
+      </form>
+      <form id="recovery" onsubmit="return false">
+        <fieldset>
+          <legend>Recover from an archived save</legend>
+          <p class="hint">
+            The journal keeps recent healthy saves, WoW’s backup save and any rejected or repaired save on this
+            computer. Preview shows what a save would add before anything is imported.
+          </p>
+          <label>Archived save<select id="archive"></select></label>
+          <div class="actions">
+            <button type="button" class="button" id="load-archives">List archived saves</button
+            ><button type="button" class="button" id="preview">Preview</button
+            ><button type="button" class="primary" id="recover" hidden>Recover</button>
+          </div>
+          <p id="recovery-result" role="status"></p>
         </fieldset>
       </form>
       <p id="settings-notice" role="status"></p>

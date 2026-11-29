@@ -86,22 +86,51 @@ Snapshot units:
 ## Session footer
 
 ```text
-e|ended|rows
+e|ended|rows|reason
 ```
 
 `rows` counts the session's data rows. The footer is written by `PLAYER_LOGOUT`, which fires on Save & Reload, `/reload` and a normal logout, and by `/chronicle stop`. The client writes SavedVariables only after `PLAYER_LOGOUT`. A crash or force-quit leaves the previous save unchanged.
+
+Since 2.8, `reason` says why the session ended. The reader reports it as the session's `end_reason`. Footers written before 2.8 have only three fields and no `end_reason`.
+
+| `reason` | Written when |
+| --- | --- |
+| `save` | `PLAYER_LOGOUT` follows a **Save & Reload** click, including the typed `/reload` fallback |
+| `logout` | Any other `PLAYER_LOGOUT`: a plain `/reload`, logout or quit |
+| `stop` | `/chronicle stop` |
+| `full` | The next row would not fit within the limits below |
+
+The longest footer, `;e|<10-digit time>|4096|logout`, is 25 bytes, within the 32-byte footer reserve.
 
 ## Limits
 
 The whole string holds at most 4,096 data rows and 1,000,000 bytes. Before appending a row the addon checks that the row and a 32-byte footer reserve still fit, so a full recording always ends with a valid footer. The panel reminds you once at 500 rows or 100 kB, warns at 80% and stops recording when full. A three-hour session with constant movement is about 1,080 rows and 92 kB.
 
+Since 2.8 the addon estimates the time left. Every 10 seconds it samples the row and byte totals and keeps the last 10 minutes. With at least 2 minutes of samples and a positive rate, the estimate is the smaller of the rows left divided by the row rate and the bytes left before the footer reserve divided by the byte rate. The 80% warning, `/chronicle status` and the panel at 80% or more show the estimate and, in the warning and status, which limit is closer (`row limit` or `1 MB limit`). After combat ends with the recording at least 80% full, the addon suggests a Save & Reload, at most once every 5 minutes and not after a Save & Reload click.
+
 `/chronicle start` on a character that already has a saved recording appends a new session; it never overwrites one. After the first start, recording resumes on reload and login until you use `/chronicle stop`. **Clear…** unlocks after you click **Save & Reload** and WoW writes that character’s buffer. An ordinary logout or reload that adds a session locks Clear again. The same rule applies to the slash command. Clearing requires confirmation and removes only the sessions already saved before this UI session. It preserves pending rows. The slash equivalent is `/chronicle clear confirm`. The character’s recording preference and panel position are separate SavedVariables.
+
+### Load receipt
+
+Since 2.8, when the addon loads a character with saved rows it first prints a receipt for the most recent saved session, `<character> · <HH:MM> · <N> rows saved`. The character comes from that session's header, `HH:MM` is the footer's `ended` in local time and `N` is the footer's row count. The previous hint about saved rows and Clear follows.
+
+### Clear code
+
+Since 2.8, `/chronicle clear <code>` clears the saved sessions without the Save & Reload lock. The code is an eight-digit hexadecimal hash of the exact `AlloyRouteRecording` string on disk:
+
+```text
+value = 0
+for each UTF-8 byte b of the string: value = (value * 31 + b) mod 4294967291
+code = value as 8 lowercase hex digits, zero-padded
+```
+
+`checkpoint_code` in `read_recording.py` computes it. The journal shows the code once every saved session in the file has been delivered. The addon hashes the string it loaded, before this UI session's rows are added, so a code read from an older save fails after another save is written, and a code from another character fails. Case, spaces and a hyphen inside the code are ignored. A matching code removes only the previously saved sessions, exactly like **Clear…**. Pending rows and the active recording continue. A wrong code leaves the save unchanged.
 
 ## Reader output
 
 `read_recording.py` emits one JSON object per line: a `session` object for each session, then the events in order. Every event repeats `session_id`, `region`, `realm`, `character` and `player_guid`. Each object has `time` (UTC, ISO 8601), `ts` (Unix seconds) and `ts_ns`, a nanosecond timestamp that adds `seq` so Loki keeps rows in recorded order. Event types are `snapshot`, `zone_change`, `level_up`, `interaction`, `quest_accepted`, `quest_turned_in`, `gear_start`, `gear_swap` `armor` and `combat`. Empty fields are omitted.
 
-The companion orders recoverable events by the addon's sequence numbers within each closed session. It preserves sequence IDs across gaps. For a repeated ID it keeps the first row in file order. A clock reading outside the session is bounded by its start and end, and a backwards reading takes the previous event’s second. The sequence number orders events within the second. If fewer physical rows survive than the footer declares, recovery requires both the first and final sequence IDs. Missing observations remain gaps. The companion backs up the unmodified save and records the recovery counts before publishing. A different version of an already exported session is backed up for inspection, preserving the existing delivery receipts.
+The companion orders recoverable events by the addon's sequence numbers within each closed session. It preserves sequence IDs across gaps. For a repeated ID it keeps the first row in file order. A clock reading outside the session is bounded by its start and end, and a backwards reading takes the previous event’s second. The sequence number orders events within the second. If fewer physical rows survive than the footer declares, recovery requires both the first and final sequence IDs. Missing observations remain gaps. The companion backs up the unmodified save and records the recovery counts before publishing. A different version of an already exported session is backed up for inspection, preserving the existing delivery receipts. A session that still fails validation is skipped: the companion publishes the independently closed sessions before and after it, and the backup's report names the damaged rows. A conflicting or damaged session keeps the journal's clear verdict at **Keep this save**.
 
 The standalone reader uses strict validation by default. Pass `--recover-order` for the same ordering rules as the companion. In strict mode the reader exits with status 2 when:
 

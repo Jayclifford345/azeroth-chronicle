@@ -20,5 +20,5 @@ read_globals = {
     "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "StaticPopup_Show", "UIParent", "UnitAffectingCombat", "UnitArmor",
     "UnitCanAttack", "UnitCastingInfo", "UnitClass", "UnitCreatureFamily", "UnitExists", "UnitFactionGroup",
     "UnitGUID", "UnitHealth", "UnitHealthMax", "UnitIsDeadOrGhost", "UnitLevel", "UnitName", "UnitPower",
-    "UnitPowerMax", "UnitPowerType", "UnitRace", "UnitXP", "UnitXPMax", "issecretvalue", "strsplit", "strtrim",
+    "UnitPowerMax", "UnitPowerType", "UnitRace", "UnitXP", "UnitXPMax", "date", "issecretvalue", "strsplit", "strtrim",
 }

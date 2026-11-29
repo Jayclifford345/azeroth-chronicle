@@ -278,13 +278,177 @@
         ]
       },
       {
-        "id": 1,
+        "id": 8,
         "type": "timeseries",
-        "title": "Experience gained",
-        "description": "One sample per export for the selected character, plotted at export time rather than gameplay time. Include the export time in the selected range. See Experience over gameplay time for the trend during play.",
+        "title": "Experience gained per session",
+        "description": "Experience gained in each session, plotted at the session's gameplay end. Level-ups count the previous level's maximum. A session with an ambiguous jump has no value.",
         "gridPos": {
           "x": 0,
           "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "bars",
+              "barAlignment": 0,
+              "fillOpacity": 60,
+              "showPoints": "never",
+              "lineWidth": 1
+            },
+            "min": 0
+          },
+          "overrides": []
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"session_summary\" | session_id=~\"${session:raw}\" | json xp_gain=\"xp_gain\" | xp_gain != \"\" | unwrap xp_gain | __error__=\"\" [$__auto]))",
+            "legendFormat": "Experience gained",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "type": "timeseries",
+        "title": "Experience per hour by session",
+        "description": "Experience gained per hour of each session, plotted at the session's gameplay end.",
+        "gridPos": {
+          "x": 8,
+          "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "bars",
+              "barAlignment": 0,
+              "fillOpacity": 60,
+              "showPoints": "never",
+              "lineWidth": 1
+            },
+            "min": 0
+          },
+          "overrides": []
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"session_summary\" | session_id=~\"${session:raw}\" | json xp_per_hour=\"xp_per_hour\" | xp_per_hour != \"\" | unwrap xp_per_hour | __error__=\"\" [$__auto]))",
+            "legendFormat": "Experience per hour",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "type": "timeseries",
+        "title": "Net copper per session",
+        "description": "Copper gained or spent in each session, plotted at the session's gameplay end. Negative values mean more was spent.",
+        "gridPos": {
+          "x": 16,
+          "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "${logs}"
+        },
+        "interval": "10s",
+        "fieldConfig": {
+          "defaults": {
+            "decimals": 0,
+            "unit": "none",
+            "custom": {
+              "drawStyle": "bars",
+              "barAlignment": 0,
+              "fillOpacity": 60,
+              "showPoints": "never",
+              "lineWidth": 1
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "tooltip": {
+            "mode": "multi"
+          },
+          "legend": {
+            "showLegend": true,
+            "displayMode": "list",
+            "placement": "bottom"
+          }
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "datasource": {
+              "type": "loki",
+              "uid": "${logs}"
+            },
+            "expr": "max(max_over_time({service_name=\"wow-alloyroute\"} | region=\"${region}\" | realm=\"${realm}\" | character=\"${character}\" | type=\"session_summary\" | session_id=~\"${session:raw}\" | json net_copper=\"net_copper\" | net_copper != \"\" | unwrap net_copper | __error__=\"\" [$__auto]))",
+            "legendFormat": "Net copper",
+            "queryType": "range",
+            "editorMode": "code"
+          }
+        ]
+      },
+      {
+        "id": 1,
+        "type": "timeseries",
+        "title": "Experience gained",
+        "description": "One sample per export for the selected character, plotted at export time rather than gameplay time. Include the export time in the selected range. See the per-session panels above, plotted at gameplay end, or Experience over gameplay time for the trend during play.",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
           "w": 24,
           "h": 8
         },
@@ -328,10 +492,10 @@
         "id": 2,
         "type": "timeseries",
         "title": "Experience per hour",
-        "description": "One sample per export for the selected character, plotted at export time rather than gameplay time. Include the export time in the selected range. See Experience over gameplay time for the trend during play.",
+        "description": "One sample per export for the selected character, plotted at export time rather than gameplay time. Include the export time in the selected range. See the per-session panels above, plotted at gameplay end, or Experience over gameplay time for the trend during play.",
         "gridPos": {
           "x": 0,
-          "y": 16,
+          "y": 24,
           "w": 24,
           "h": 8
         },
@@ -378,7 +542,7 @@
         "description": "One sample per export for the selected character, plotted at export time rather than gameplay time. Include the export time in the selected range. See Copper over gameplay time for the trend during play.",
         "gridPos": {
           "x": 0,
-          "y": 24,
+          "y": 32,
           "w": 24,
           "h": 8
         },
@@ -425,7 +589,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 32,
+          "y": 40,
           "w": 24,
           "h": 8
         },
@@ -525,7 +689,7 @@
         "type": "table",
         "gridPos": {
           "x": 0,
-          "y": 40,
+          "y": 48,
           "w": 24,
           "h": 8
         },

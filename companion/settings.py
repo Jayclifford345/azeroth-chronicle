@@ -122,31 +122,66 @@ def start_collector(folder):
 
 CLOUD_ERRORS = {401: "Token or instance ID rejected.", 403: "The token lacks {signal}:write for this stack.",
                 404: "Endpoint not found. Check that it ends in /otlp."}
+TEST_AGENT = "azeroth-chronicle-connection-test/1"  # identifies the diagnostic requests in gateway logs
+ALLOY_READY = "http://127.0.0.1:{port}/-/ready"
 
 
-def test_cloud(opener=urlopen):
-    """Send an empty batch of each signal straight to the saved Cloud endpoint. Nothing is stored."""
+def test_values(data):
+    """Endpoint, instance ID and token to test: the form's values, falling back to the saved token
+    only for the saved destination, so a saved token is never sent somewhere new."""
     env = read_env()
-    endpoint, user, token = (env.get(k, "") for k in ("ALLOYROUTE_OTLP_ENDPOINT", "ALLOYROUTE_OTLP_USER",
-                                                       "ALLOYROUTE_OTLP_TOKEN"))
+    data = data or {}
+    endpoint = (data.get("otlp_url") or env.get("ALLOYROUTE_OTLP_ENDPOINT", "")).strip()
+    user = (data.get("otlp_user") or env.get("ALLOYROUTE_OTLP_USER", "")).strip()
+    token = (data.get("otlp_token") or "").strip()
+    if not token:
+        if (endpoint.rstrip("/"), user) != (env.get("ALLOYROUTE_OTLP_ENDPOINT", "").rstrip("/"),
+                                            env.get("ALLOYROUTE_OTLP_USER", "")):
+            raise ValueError("Enter the token to test a new endpoint or instance ID.")
+        token = env.get("ALLOYROUTE_OTLP_TOKEN", "")
     if not (endpoint and user and token):
-        raise ValueError("Save Cloud settings before testing the connection.")
-    endpoint = https_url(endpoint)
+        raise ValueError("Enter the Cloud endpoint, instance ID and token, or save them, before testing.")
+    if not user.isdecimal():
+        raise ValueError("Enter the numeric Cloud instance ID.")
+    return https_url(endpoint), user, token
+
+
+def test_cloud(data=None, opener=urlopen):
+    """Check local Alloy, then send an empty, identifiable batch of each signal straight to Cloud.
+
+    Nothing is stored and no recorded session is sent, so the delivery queue is untouched.
+    """
+    endpoint, user, token = test_values(data)
+    steps = []
+    port = os.environ.get("ALLOY_PORT", "12345")
+    try:
+        with opener(Request(ALLOY_READY.format(port=port), headers={"User-Agent": TEST_AGENT}), timeout=3) as reply:
+            steps.append({"step": "Local Alloy", "ok": reply.status == 200, "detail": "Ready."})
+    except (URLError, OSError):
+        steps.append({"step": "Local Alloy", "ok": False, "detail": "Not running. Start the collector to deliver."})
     auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
-    results = []
+    reached = None
     for signal, body in (("logs", {"resourceLogs": []}), ("metrics", {"resourceMetrics": []}),
                          ("traces", {"resourceSpans": []})):
         request = Request(f"{endpoint}/v1/{signal}", data=json.dumps(body).encode(), method="POST",
-                          headers={"Content-Type": "application/json", "Authorization": auth})
+                          headers={"Content-Type": "application/json", "Authorization": auth, "User-Agent": TEST_AGENT})
         try:
             with opener(request, timeout=10) as reply:
-                ok, detail = True, f"Accepted (HTTP {reply.status})."
+                ok, detail, reached = True, f"Accepted (HTTP {reply.status}).", True
         except HTTPError as exc:
+            reached = True
             # A 400 is a refusal of the empty batch after the credentials were checked.
             ok = exc.code == 400
             detail = ("Credentials accepted." if ok else
                       CLOUD_ERRORS.get(exc.code, f"HTTP {exc.code}.").format(signal=signal))
         except (URLError, OSError) as exc:
+            if not reached:
+                steps.append({"step": "Cloud endpoint", "ok": False,
+                              "detail": f"Unreachable: {getattr(exc, 'reason', exc)}."})
+                break
             ok, detail = False, f"Unreachable: {getattr(exc, 'reason', exc)}."
-        results.append({"signal": signal, "ok": ok, "detail": detail})
-    return {"ok": all(r["ok"] for r in results), "results": results}
+        if len(steps) == 1:
+            steps.append({"step": "Cloud endpoint", "ok": True, "detail": "Reached."})
+        steps.append({"step": signal.capitalize() + " authorization", "signal": signal, "ok": ok, "detail": detail})
+    cloud = [s for s in steps if s["step"] != "Local Alloy"]
+    return {"ok": all(s["ok"] for s in cloud) and len(cloud) == 4, "steps": steps}

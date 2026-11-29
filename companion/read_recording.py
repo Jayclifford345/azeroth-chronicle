@@ -170,8 +170,24 @@ ROWS = {
 }
 TEXT = {"activity", "spell_name", "item_match", "pet_name", "pet_family", "pet_power_type", "observation", "objective", "subzone", "category", "skill_name", "faction_name", "client_build", "realm", "character", "player_guid", "race", "class", "faction", "power_type",
         "zone", "interaction", "npc_unit_type", "npc_name", "quest_title", "action", "session_id", "region",
-        "state", "format", "type", "slot", "item_name", "previous_item_name"}
+        "state", "format", "type", "slot", "item_name", "previous_item_name", "end_reason"}
 QUEST_ACTIONS = {"accepted", "turned_in"}
+# Since 2.8 the footer says why recording ended: Save & Reload, another reload or
+# logout, /chronicle stop, or a full buffer. Older footers have three fields.
+END_REASONS = {"save", "logout", "stop", "full"}
+CODE_MODULUS = 4294967291  # largest prime below 2**32; products stay exact in Lua doubles
+
+
+def checkpoint_code(recording):
+    """The code `/chronicle clear <code>` accepts for exactly this saved recording.
+
+    The addon computes the same polynomial hash over the string it loaded, so a
+    code read from an older or newer save does not match.
+    """
+    value = 0
+    for byte in recording.encode("utf-8"):
+        value = (value * 31 + byte) % CODE_MODULUS
+    return f"{value:08x}"
 
 
 def _text(value, field):
@@ -225,15 +241,56 @@ def recover_rows(rows, started, ended, declared, notes):
     return result
 
 
-def decode(recording, *, recovery=None):
-    """Return (sessions, events) for a v2 recording string, or raise RecordingError."""
+def _chunks(rows):
+    """Split rows at session headers, keeping each row's 1-based number."""
+    chunk = []
+    for number, row in enumerate(rows, 1):
+        if row.startswith("v2|") and chunk:
+            yield chunk
+            chunk = []
+        chunk.append((number, row))
+    if chunk:
+        yield chunk
+
+
+def decode(recording, *, recovery=None, damaged=None):
+    """Return (sessions, events) for a v2 recording string, or raise RecordingError.
+
+    With a list as damaged, a session that fails validation is skipped and described
+    there, and the independently closed sessions around it are still returned.
+    """
     if len(recording.encode()) > MAX_BYTES:
         raise RecordingError("The recording is larger than the addon's 1,000,000-byte limit.")
     if recording.startswith("v1|"):
         raise RecordingError("This is a v1 route. Import it from the tracker's My map routes page.")
     rows = recording.split(";")
-    sessions, events, total, session = [], [], 0, None
-    for number, row in enumerate(rows, 1):
+    if damaged is None:
+        sessions, events = _decode_rows(list(enumerate(rows, 1)), recovery)
+    else:
+        sessions, events = [], []
+        for chunk in _chunks(rows):
+            notes = [] if recovery is not None else None
+            try:
+                found, rows_found = _decode_rows(chunk, notes)
+            except RecordingError as exc:
+                first = chunk[0][1].split("|")
+                damaged.append({"first_row": chunk[0][0], "last_row": chunk[-1][0], "reason": str(exc),
+                                "session_id": first[1] if first[0] == "v2" and len(first) > 1 else None})
+                continue
+            if notes:
+                recovery.extend(notes)
+            sessions += found
+            events += rows_found
+        if not sessions:
+            raise RecordingError(damaged[0]["reason"] if damaged else "The recording contains no sessions.")
+    if sum(h["rows"] for h in sessions) > MAX_ROWS:
+        raise RecordingError("The recording has more rows than the addon allows.")
+    return sessions, events
+
+
+def _decode_rows(numbered, recovery):
+    sessions, events, session = [], [], None
+    for number, row in numbered:
         parts = row.split("|")
         where = f"Row {number}"
         if parts[0] == "v2":
@@ -258,7 +315,10 @@ def decode(recording, *, recovery=None):
         if session is None:
             raise RecordingError(f"{where} is outside a session. The file is not a v2 recording.")
         if parts[0] == "e":
-            end = _fields(("type", "ended", "rows"), parts, f"{where} (session footer)")
+            names = ("type", "ended", "rows", "end_reason") if len(parts) == 4 else ("type", "ended", "rows")
+            end = _fields(names, parts, f"{where} (session footer)")
+            if "end_reason" in end and end["end_reason"] not in END_REASONS:
+                raise RecordingError(f"{where}: unknown end reason.")
             if end.get("rows") != session["rows"]:
                 # A closed session with both sequence boundaries can prove an interior loss.
                 # An unmatched footer by itself is insufficient evidence for publishing.
@@ -285,8 +345,9 @@ def decode(recording, *, recovery=None):
                            started=_iso(session["started"]), ended=_iso(end["ended"]),
                            duration_seconds=end["ended"] - session["started"], rows=count,
                            ts_ns=str(session["started"] * 1_000_000_000))
+            if "end_reason" in end:
+                summary["end_reason"] = end["end_reason"]
             sessions.append(summary)
-            total += session["rows"]
             session = None
             continue
         if parts[0] not in ROWS or len(parts) < 3:
@@ -333,17 +394,15 @@ def decode(recording, *, recovery=None):
         raise RecordingError("The last session has no footer. Click Save & Reload or log out, then read the file again.")
     if not sessions:
         raise RecordingError("The recording contains no sessions.")
-    if total > MAX_ROWS:
-        raise RecordingError("The recording has more rows than the addon allows.")
     return sessions, events
 
 
-def read_file(path, *, allow_empty=False, recovery=None):
-    return read_bytes(Path(path).read_bytes(), allow_empty=allow_empty, recovery=recovery)
+def read_file(path, *, allow_empty=False, recovery=None, damaged=None):
+    return read_bytes(Path(path).read_bytes(), allow_empty=allow_empty, recovery=recovery, damaged=damaged)
 
 
-def read_bytes(raw, *, allow_empty=False, recovery=None, usage=None):
-    """Decode a save. A dict passed as usage receives the recording's size in bytes."""
+def read_bytes(raw, *, allow_empty=False, recovery=None, usage=None, damaged=None):
+    """Decode a save. A dict passed as usage receives the recording's size in bytes and its clear code."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -355,13 +414,14 @@ def read_bytes(raw, *, allow_empty=False, recovery=None, usage=None):
     recording = values.get(VARIABLE)
     if usage is not None:
         usage["bytes"] = len(recording.encode("utf-8")) if isinstance(recording, str) else 0
+        usage["code"] = checkpoint_code(recording) if isinstance(recording, str) and recording else None
     if recording is None:
         if allow_empty:
             return [], []
         raise RecordingError(f"No {VARIABLE} in this file. Record a session, then Save & Reload.")
     if not isinstance(recording, str):
         raise RecordingError(f"{VARIABLE} is not a recording string.")
-    return decode(recording, recovery=recovery)
+    return decode(recording, recovery=recovery, damaged=damaged)
 
 
 def lines(sessions, events):
@@ -375,20 +435,32 @@ def session_key(session):
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
-def write_sessions(folder, sessions, events):
-    """Publish complete, immutable files so Alloy can retain its tail offsets."""
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    published = set()
+def session_files(sessions, events):
+    """Yield (session, key, exact export bytes) for each session."""
     offset = 0
     for session in sessions:
         end = offset + session["rows"]
-        body = "".join(line + "\n" for line in lines([session], events[offset:end])).encode()
+        yield session, session_key(session), "".join(line + "\n" for line in lines([session], events[offset:end])).encode()
         offset = end
-        key = session_key(session)
+
+
+def write_sessions(folder, sessions, events, conflicts=None):
+    """Publish complete, immutable files so Alloy can retain its tail offsets.
+
+    With a list as conflicts, a session whose existing export differs is recorded
+    there and skipped, so the save's other sessions still publish.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    published = set()
+    for session, key, body in session_files(sessions, events):
         dest = folder / (key + ".jsonl")
-        if dest.exists() and dest.read_bytes() == body:
-            continue
+        if dest.exists():
+            if dest.read_bytes() == body:
+                continue
+            if conflicts is not None:
+                conflicts.append({"key": key, "session_id": session["session_id"]})
+                continue
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
             try:
                 tmp.write(body)
@@ -399,7 +471,9 @@ def write_sessions(folder, sessions, events):
                     published.add(key)
                 except FileExistsError:
                     if dest.read_bytes() != body:
-                        raise RecordingError(f"Conflicting contents for session {session['session_id']}.")
+                        if conflicts is None:
+                            raise RecordingError(f"Conflicting contents for session {session['session_id']}.")
+                        conflicts.append({"key": key, "session_id": session["session_id"]})
             finally:
                 os.unlink(tmp.name)
     return published

@@ -59,6 +59,8 @@ const SIGNALS = [
 ];
 function deliveryState(item) {
   const attempts = SIGNALS.map(([signal]) => item[signal + "_attempt"]);
+  if (item.local_only) return "Local simulation";
+  if (item.partial.some((p) => !p.reviewed)) return "Needs attention";
   if ((item.logs || item.logs_read) && item.metrics && item.traces)
     return "Read & acknowledged";
   if (attempts.some((a) => a.error && a.permanent)) return "Needs attention";
@@ -67,8 +69,24 @@ function deliveryState(item) {
 }
 function signalLabel(item, signal) {
   const attempt = item[signal + "_attempt"];
+  const unsure = attempt.uncertain;
+  if (unsure && !unsure.resolved_at)
+    return (
+      "Delivery uncertain · batch " +
+      unsure.batch +
+      " may have reached the collector before the exporter stopped. The identical batch is resent."
+    );
+  if (unsure && item[signal])
+    return (
+      "Acknowledged by Alloy after an uncertain send · " +
+      (unsure.outcome === "identical"
+        ? "the resent batch was identical"
+        : "the resent batch differed, check Grafana for duplicates")
+    );
   if (signal === "logs" && !item.logs && item.logs_read)
     return "Read before OTLP migration";
+  if (signal === "summary" && attempt.skipped)
+    return "Not accepted · " + attempt.error + " The session itself is unaffected.";
   if (item[signal])
     return (
       "Acknowledged by Alloy" +
@@ -87,6 +105,15 @@ function signalLabel(item, signal) {
     (attempt.failures === 1 ? " attempt)." : " attempts).") +
     next
   );
+}
+function copyText(text, button) {
+  const done = () => {
+    button.textContent = "Copied";
+    setTimeout(() => (button.textContent = "Copy clear command"), 2500);
+  };
+  if (navigator.clipboard?.writeText)
+    navigator.clipboard.writeText(text).then(done, () => window.prompt("Copy this command:", text));
+  else window.prompt("Copy this command:", text);
 }
 function renderBuffer(b) {
   const box = el("buffer-report");
@@ -109,18 +136,46 @@ function renderBuffer(b) {
       b.rows +
       " of 4,096 rows · " +
       Math.round(b.bytes / 1024) +
-      " of 977 kB · " +
-      b.sessions +
-      (b.sessions === 1 ? " saved session" : " saved sessions"),
+      " of 977 kB · read " +
+      date(b.read_at * 1000),
   );
-  const verdict = node("p", b.verdict, b.safe ? "verdict ready" : "verdict");
-  if (b.safe)
-    verdict.append(
-      " Type ",
-      node("code", "/chronicle clear confirm"),
-      " or use Clear… in game.",
+  const headline = node("p", b.headline, b.safe ? "verdict ready" : "verdict");
+  const verdict = node("p", b.verdict);
+  const parts = [meter, usage, headline, verdict];
+  if (b.safe && b.code) {
+    const command = "/chronicle clear " + b.code;
+    const line = node("p", "", "clear-command");
+    const button = node("button", "Copy clear command", "quiet");
+    button.type = "button";
+    button.onclick = () => copyText(command, button);
+    line.append(node("code", command), button);
+    parts.push(
+      line,
+      node(
+        "p",
+        "Paste it in game. It clears only this exact save and keeps recording. After another save it no longer matches.",
+        "hint",
+      ),
     );
-  box.replaceChildren(meter, usage, verdict);
+  }
+  const signature = JSON.stringify(b);
+  if (box.dataset.signature !== signature) {
+    box.replaceChildren(...parts);
+    box.dataset.signature = signature;
+  }
+}
+function gapRow(gap) {
+  const row = node("div", "", "gap " + gap.cause);
+  const span = Math.round((gap.to - gap.from) / 60);
+  const length = span >= 120 ? Math.round(span / 60) + " h" : span + " min";
+  row.append(node("strong", "Not recorded · " + length), node("span", " " + gap.evidence));
+  if (gap.recoverable) {
+    const button = node("button", "Preview recovery", "quiet");
+    button.type = "button";
+    button.onclick = () => openRecovery(".rejected-saves/" + gap.recoverable);
+    row.append(button);
+  }
+  return row;
 }
 function node(tag, text, className) {
   const n = document.createElement(tag);
@@ -418,6 +473,15 @@ function render(s) {
     }
   }
   el("collector").textContent = s.collector;
+  el("cloud-problem").textContent = s.cloud_problem || "";
+  el("cloud-problem").hidden = !s.cloud_problem;
+  const d = s.delivery,
+    delivered = Object.entries(d.last_delivery)
+      .filter(([, at]) => at)
+      .map(([signal, at]) => signal + " " + date(at * 1000));
+  el("delivery-summary").textContent =
+    (d.pending ? d.pending + (d.pending === 1 ? " session waiting" : " sessions waiting") + " · oldest exported " + duration(d.oldest_pending_seconds) + " ago" : "Nothing waiting") +
+    (delivered.length ? " · Last delivered: " + delivered.join(", ") : "");
   el("reader-error").textContent = real ? s.error : "";
   const read = s.latest;
 
@@ -451,7 +515,30 @@ function render(s) {
       block.append(node("b", value), node("span", label));
       counts.append(block);
     }
-    el("read-report").replaceChildren(counts, timing);
+    const parts = [counts, timing];
+    const r = s.receipt;
+    if (r) {
+      const stages = node("p", "", "stages");
+      for (const stage of ["Read", "Archived", "Delivered"]) {
+        const reached =
+          ["Read", "Archived", "Delivered"].indexOf(stage) <=
+          ["Read", "Archived", "Delivered"].indexOf(r.stage);
+        stages.append(node("span", stage, reached ? "stage done" : "stage"));
+      }
+      const time = new Date(r.ended).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      parts.unshift(
+        node(
+          "p",
+          r.character + " · " + time + " · " + r.rows + (r.rows === 1 ? " row saved" : " rows saved"),
+          "receipt-line",
+        ),
+        stages,
+      );
+    }
+    el("read-report").replaceChildren(...parts);
   } else
     el("read-report").textContent = real
       ? "Waiting for a character save."
@@ -525,8 +612,46 @@ function render(s) {
       ].join(" · "),
     );
     detail.append(statsList);
-    for (const [signal, name] of SIGNALS)
-      detail.append(node("p", name + " · " + signalLabel(item, signal)));
+    if (item.local_only) {
+      const send = node("button", "Send to Grafana Cloud", "quiet");
+      send.type = "button";
+      send.onclick = () => {
+        if (window.confirm("Send this simulated session to your Grafana Cloud stack? It will appear beside real characters."))
+          act("/send-simulation", { session: item.key }, "Queued the simulation for delivery.");
+      };
+      detail.append(
+        node("p", "Local simulation · not sent to Grafana Cloud unless you choose to."),
+        send,
+      );
+    } else {
+      for (const [signal, name] of SIGNALS)
+        detail.append(node("p", name + " · " + signalLabel(item, signal)));
+      detail.append(node("p", "Session summary · " + signalLabel(item, "summary")));
+    }
+    for (const part of item.partial) {
+      detail.append(
+        node(
+          "p",
+          "Partly accepted · " +
+            (part.total - part.rejected) +
+            " of " +
+            part.total +
+            " records in a " +
+            part.signal +
+            " batch · " +
+            part.reason +
+            (part.reviewed ? " · Reviewed" : ""),
+          part.reviewed ? "" : "attention",
+        ),
+      );
+    }
+    if (item.partial.some((p) => !p.reviewed)) {
+      const review = node("button", "Mark reviewed", "quiet");
+      review.type = "button";
+      review.onclick = () =>
+        act("/review-partial", { session: item.key }, "Marked as reviewed. The full record stays in local exports.");
+      detail.append(review);
+    }
     if (stack) {
       detail.append(link(dashboardURL(stack, item), "View session ↗"));
       if (item.traces)
@@ -535,8 +660,13 @@ function render(s) {
     row.append(detail);
     return row;
   });
+  const withGaps = [];
+  for (const row of rows) {
+    for (const gap of s.gaps.filter((g) => g.after === row.dataset.key)) withGaps.push(gapRow(gap));
+    withGaps.push(row);
+  }
   // Retain disclosure state, focus and open links while polling an unchanged history.
-  const signature = JSON.stringify([stack, s.sessions]);
+  const signature = JSON.stringify([stack, s.sessions, s.gaps]);
   if (list.dataset.signature !== signature) {
     const active = document.activeElement;
     const activeIndex = active.closest("details")
@@ -544,7 +674,7 @@ function render(s) {
           active,
         )
       : -1;
-    list.replaceChildren(...rows);
+    list.replaceChildren(...withGaps);
     list.dataset.signature = signature;
     if (focusKey && activeIndex >= 0)
       rows
@@ -657,12 +787,10 @@ el("start").onclick = () =>
 el("test-cloud").onclick = () =>
   act(
     "/test-cloud",
-    {},
+    Object.fromEntries(fields.filter((k) => k !== "stack_url").map((k) => [k, el(k).value])),
     (r) =>
       (r.ok ? "Connection works. " : "Connection problem. ") +
-      r.results
-        .map((x) => x.signal[0].toUpperCase() + x.signal.slice(1) + ": " + x.detail)
-        .join(" "),
+      r.steps.map((x) => (x.ok ? "✓ " : "✗ ") + x.step + ": " + x.detail).join(" "),
     true,
   );
 el("retry").onclick = () =>
@@ -677,3 +805,78 @@ async function poll() {
   }
 }
 poll();
+
+async function post(route, data) {
+  const r = await fetch(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const result = await r.json();
+  if (!r.ok) throw Error(result.error || "Request failed");
+  return result;
+}
+async function loadArchives(choose) {
+  const picker = el("archive");
+  const { archives } = await post("/archives", {});
+  picker.replaceChildren(
+    ...archives.map((a) => {
+      const option = node(
+        "option",
+        a.source +
+          " · " +
+          (a.character ? a.character + " (" + a.realm + ") · " : "") +
+          date(a.archived_at * 1000) +
+          " · " +
+          Math.round(a.bytes / 1024) +
+          " kB",
+      );
+      option.value = a.id;
+      return option;
+    }),
+  );
+  if (choose) picker.value = choose;
+  el("recover").hidden = true;
+  el("recovery-result").textContent = archives.length
+    ? "Choose a save and preview what it would add."
+    : "No archived saves yet.";
+}
+async function openRecovery(archive) {
+  el("open-settings").click();
+  await loadArchives(archive);
+  el("recovery").scrollIntoView();
+  if (archive) el("preview").click();
+}
+el("load-archives").onclick = () => loadArchives().catch((e) => (el("recovery-result").textContent = e.message));
+el("preview").onclick = async () => {
+  try {
+    const p = await post("/recovery-preview", { archive: el("archive").value });
+    el("recovery-result").textContent =
+      (p.characters.join(", ") || "No character") +
+      ": " +
+      [
+        p.new + " new",
+        p.delivered + " already delivered",
+        p.pending + " exported, delivery pending",
+        p.conflicts + (p.conflicts === 1 ? " conflict" : " conflicts"),
+        p.damaged + " damaged",
+      ].join(", ") +
+      ".";
+    el("recover").textContent = "Recover " + p.new + (p.new === 1 ? " new session" : " new sessions");
+    el("recover").hidden = !p.new;
+  } catch (e) {
+    el("recovery-result").textContent = e.message;
+    el("recover").hidden = true;
+  }
+};
+el("recover").onclick = async () => {
+  try {
+    const r = await post("/recover", { archive: el("archive").value });
+    el("recovery-result").textContent =
+      "Recovered " + r.recovered + " sessions." + (r.conflicts ? " " + r.conflicts + " conflicting sessions stay local." : "");
+    el("recover").hidden = true;
+    await refresh();
+  } catch (e) {
+    el("recovery-result").textContent = e.message;
+  }
+};

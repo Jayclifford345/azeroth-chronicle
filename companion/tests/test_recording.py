@@ -229,7 +229,7 @@ class DamagedFileTests(unittest.TestCase):
         self.check_rejected(self.good[:cut] + '"\n', "no footer")
 
     def test_footer_count_mismatch(self):
-        text = self.good.replace("|22\"", "|21\"")
+        text = self.good.replace("|22|save\"", "|21|save\"")
         self.assertNotEqual(text, self.good)
         self.check_rejected(text, "footer lists 21 rows")
 
@@ -333,7 +333,7 @@ H.reload()
         self.assertIn("sizeable recording", messages)
         self.assertNotIn("80% full", messages)
         self.assertNotIn("Recording full", messages)
-        self.assertRegex(recording, r";e\|\d+\|%d$" % len(rows))
+        self.assertRegex(recording, r";e\|\d+\|%d\|save$" % len(rows))
         print(f"\n  3-hour session: {len(rows)} rows, {len(recording):,} bytes saved", file=sys.stderr)
 
     def test_row_limit_stops_and_closes(self):

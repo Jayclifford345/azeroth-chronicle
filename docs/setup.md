@@ -44,8 +44,10 @@ This walkthrough takes you from a fresh checkout to a saved WoW Forever session 
 
 1. Enable **Azeroth Chronicle** on the character selection screen. Enter the world and click **Start recording** or type `/chronicle start`.
 2. Move, complete a quest or change a piece of gear. If you have an active combat pet, the addon samples its name, family, level, health, resource and armour when those values are available.
-3. Click **Save & Reload**. A normal `/reload` or logout also writes the recording. The addon resumes at the next login or reload until you use `/chronicle stop`.
-4. In the journal, choose the character and look under **Latest save read** for a new session. Expand its entry to see duration, gear changes and quest counts. This verifies the local recording even if delivery is pending.
+3. Click **Save & Reload**. A normal `/reload` or logout also writes the recording. The addon resumes at the next login or reload until you use `/chronicle stop`. After the reload, chat shows a receipt such as `Morrow · 19:47 · 274 rows saved`.
+4. In the journal, choose the character. **Latest save read** shows the same receipt and moves it from **Read** to **Archived** to **Delivered**. If the line differs from the one in game, the journal hasn't read that save yet. It shows the time of the last save it did read. Expand the session to see duration, gear changes and quest counts. This verifies the local recording even if delivery is pending.
+
+At 80% full the addon also estimates the minutes left at your recent pace, and names the limit that is closer: 4,096 rows or 1 MB. When you leave combat above 80%, it reminds you that it's a good moment to Save & Reload.
 
 ## Connect Grafana Cloud
 
@@ -58,7 +60,7 @@ Start Docker with Compose v2.24.4 or later. In your Grafana Cloud stack’s Open
 | OTLP instance ID | The numeric username from the stack’s OpenTelemetry connection details. |
 | Logs, metrics and traces write token | The stack-scoped write token. Enter it directly in the local form. |
 
-Click **Test connection** to send an empty batch of each signal straight to the saved endpoint. The result names any signal whose token, scope or endpoint is wrong. Nothing is stored. Then click **Save and start collector**. For an existing configuration, click **Start configured collector**. Once the journal shows **Alloy ready**, expand a session and check its three receipts. Starting the collector sends queued recordings from the configured export directory, including any simulations saved there.
+Click **Test connection** to check the values in the form before you save them. It checks local Alloy, then the Cloud endpoint, then authorization for each signal. It sends empty batches marked as a connection test, so no session is sent and nothing is stored. A saved token is only reused for the saved endpoint and instance ID. Then click **Save and start collector**. For an existing configuration, click **Start configured collector**. Once the journal shows **Alloy ready**, expand a session and check its three receipts. Starting the collector sends the queued recordings from the configured export directory. Simulations stay local unless you send one.
 
 If a delivery fails, the exporter waits 10 seconds before resending, doubling up to 15 minutes. When Grafana Cloud or Alloy refuses a batch, for example because the logs are older than the stack accepts or the token lacks a scope, the session shows **Needs attention** with the reply. The exporter then waits six hours before resending. After you fix the cause, **Start configured collector** and **Retry now** in the session ledger resend straight away.
 
@@ -85,10 +87,21 @@ In the companion, expand the session and click **View session**. Match a recorde
 
 ## Restart, upgrade and free space
 
-- **Restart the companion.** Open the checkout, set `client` again, then rerun the launch block in step 4 with the same paths. Leave the terminal running. If your machine already starts the companion as a service, use that service and open the existing journal.
+- **Restart the companion.** Open the checkout, set `client` again, then rerun the launch block in step 4 with the same paths. Leave the terminal running. With the login item installed, `sh companion/install_service.sh --status` shows whether it is running, and launchd restarts it if it stops. If the WoW drive is unplugged, the journal says so and resumes reading when the drive is mounted again.
 - **Resume Cloud delivery.** Start Docker and choose **Start configured collector** if the collector is down. Keep the export directory intact, including the session files, journal database and `.delivery/delivery.sqlite`. The companion uses session identities and delivery checkpoints to skip previously acknowledged data.
 - **Upgrade.** Update the checkout, restart the companion and choose **Start configured collector** to rebuild the exporter. Rerun the addon installer and reload the game to load the new recorder.
-- **Free the in-game buffer.** The addon warns at 80% and stops at 4,096 data rows or 1,000,000 bytes. Click **Save & Reload**. Under **In-game recording**, the journal shows how full the character’s save is and whether every saved session has been exported and delivered. When it says you can clear, choose **Clear…** in game and confirm. Clearing is manual. Recording continues, and WoW persists the clear on the next reload or logout.
+- **Free the in-game buffer.** The addon warns at 80% and stops at 4,096 data rows or 1,000,000 bytes. Click **Save & Reload**. Under **In-game recording**, the journal checks every session in the exact save it read. A rejected save, a conflict, a damaged session, a refusal, an unreviewed partial delivery or a pending delivery keeps the verdict at **Keep this save**. When it reads, for example, `Morrow · 7 of 7 sessions delivered`, click **Copy clear command** and paste the command into WoW chat. The command looks like `/chronicle clear 745aea08`. It clears only the save the journal checked, and recording continues. After another save the code no longer matches, so copy a fresh one. **Clear…** in game still works after a Save & Reload, without that check.
+- **Back up the journal.** Copy the exports and their delivery receipts together, so a restore doesn't send delivered sessions again. The backup also keeps the archived saves. It's safe to run while the companion and collector are running.
+
+  ```sh
+  python3 companion/backup.py create --export-dir "$runtime/exports" --to "$HOME/Azeroth Chronicle backup"
+  ```
+
+  To restore, stop the companion and collector, then restore into a new export directory and start them with that directory. Restoring checks every file against the backup manifest first.
+
+  ```sh
+  python3 companion/backup.py restore --from "$HOME/Azeroth Chronicle backup" --export-dir "$runtime/exports-restored"
+  ```
 
 ## Try a local sample without WoW
 
@@ -100,11 +113,19 @@ AZEROTH_CHRONICLE_CLOUD_ENV="$demo/cloud.env" python3 companion/watch_recordings
   --port 8097 --client "$demo/client" --export-dir "$demo/exports"
 ```
 
-Open the [demo journal](http://127.0.0.1:8097), select **Simulated → Equipment changes → Generate recording**, and inspect the new entry. Starting armour is 42 and final armour is 20. **Forsaken journey** runs three hours of fictional gameplay on a simulated clock. Leave the collector off for this local trial. Stop the demo with Ctrl-C. Both sources exercise the same Lua recorder and companion reader.
+Open the [demo journal](http://127.0.0.1:8097), select **Simulated → Equipment changes → Generate recording**, and inspect the new entry. Starting armour is 42 and final armour is 20. **Forsaken journey** runs three hours of fictional gameplay on a simulated clock. Simulations stay in a local `simulated` folder, so a running collector doesn't send them. To send one to Grafana Cloud, expand it and choose **Send to Grafana Cloud**. Stop the demo with Ctrl-C. Both sources exercise the same Lua recorder and companion reader.
 
 ## Recover a recording
 
-The companion automatically repairs row order within a closed session and keeps the exact original whenever it repairs or rejects a save. **Latest save read** shows the export, and the reader status gives the backup path. Each distinct save has one private `.lua` copy in `.rejected-saves` under your export directory, with a matching text report. Backups stay on your machine across reloads and restarts.
+The companion keeps local copies so a missed or damaged save can be recovered. All copies are private to your user.
+
+- **Healthy saves.** The exact bytes of the last 20 distinct saves of each character go in `.save-history` under your export directory. All characters together are capped at 200 MB, and the newest copy of each save is always kept.
+- **WoW's backup save.** The companion also reads `AlloyRoute.lua.bak`, which WoW keeps from the previous write. A session found only there joins the delivery queue once. For example, this happens after two quick reloads and an in-game clear between scans. A different version of a known session stays local for inspection.
+- **Rejected or repaired saves.** The companion repairs row order within a closed session. If one session in a save is damaged, it exports the sessions around it that verify, and names the damaged rows. Each rejected or repaired save keeps one `.lua` copy in `.rejected-saves`, with a text report.
+
+To recover sessions, open **Settings → Recover from an archived save**. Click **List archived saves**, choose one and click **Preview**. The preview counts new, delivered, pending, conflicting and damaged sessions, for example `2 new, 5 already delivered, 1 conflict`. Then choose **Recover 2 new sessions**. Running the same recovery again finds zero new sessions.
+
+The session ledger also explains gaps between sessions. It shows when recording was stopped, when the buffer filled, when a save was rejected (with a link to preview its recovery), and when the cause is unknown. A gap after an ordinary reload or logout just means you weren't playing.
 
 To inspect a backup offline, run the following from the checkout, using the path shown in the journal. The output is a separate local file. Keep the original backup for any further repairs.
 
@@ -118,10 +139,11 @@ If validation still fails, the command reports the reason. An incomplete file ma
 
 | What you see | What to check |
 | --- | --- |
-| No new session | Confirm **Real character**, the selected client directory and that recording started on that character. Save and reload. From the repo root, `sh companion/find_saves.sh "$client"` lists the addon saves on macOS. |
+| No new session | The journal says whether the drive is disconnected, the folder isn't a WoW installation, or there are no saves yet. Confirm **Real character**, the selected client directory and that recording started on that character. Save and reload. From the repo root, `sh companion/find_saves.sh "$client"` lists the addon saves on macOS. |
 | The same save is read again | Already-known sessions are expected. Preserve the session files and delivery database when moving the installation. |
 | Delivery pending or retrying | Expand the session for the affected signal to see the reply and next attempt. Run **Test connection** in Cloud settings. Check Docker, the endpoint suffix, instance ID and token scopes. |
-| Needs attention | Grafana Cloud or Alloy refused the batch. Logs older than the stack’s ingestion limit can’t be sent. Fix the cause, then click **Retry now**. |
+| Needs attention | Grafana Cloud or Alloy refused the batch, or accepted only part of it. Logs older than the stack’s ingestion limit can’t be sent. A rejected token shows one message under the collector status. Fix the cause, then click **Retry now**. For a partial delivery, the full record stays in the local export. Check the reason, then choose **Mark reviewed**. |
+| Delivery uncertain | The exporter stopped or lost the reply while sending. It resends the identical batch, with the same timestamps and IDs. The ledger notes whether the resend matched. |
 | Dashboard is empty | Check the stack, data sources, selected character, session and time range. Open the session from the journal to include the export time. |
 | No portrait | Portraits are optional. In **Settings → Battle.net portraits**, enter your application client ID and secret. Select a real character with published media. The companion checks the returned character ID and displays a still portrait when available. |
 | Port 8096 is in use | Open the existing journal first. To run a separate trial, use the isolated demo command above. |

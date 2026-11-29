@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from pathlib import Path
 
 from export_signals import session_summary
 from read_recording import session_key
@@ -16,7 +17,21 @@ def connect(folder):
     db.execute("CREATE TABLE IF NOT EXISTS character_name (character_key TEXT PRIMARY KEY, full_name TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS save_state (path TEXT PRIMARY KEY, character_key TEXT, bytes INTEGER,"
                " rows INTEGER, sessions TEXT, read_at REAL)")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(save_state)")}
+    for name in ("status", "detail", "code", "archived", "backup"):
+        if name not in columns:
+            db.execute(f"ALTER TABLE save_state ADD COLUMN {name} TEXT")
+    for name in ("damaged", "conflicts"):
+        if name not in columns:
+            db.execute(f"ALTER TABLE save_state ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+    db.execute("CREATE TABLE IF NOT EXISTS partial_review (session TEXT, signal TEXT, batch INTEGER, at REAL,"
+               " PRIMARY KEY(session, signal, batch))")
+    db.execute("CREATE TABLE IF NOT EXISTS rejection (path TEXT, character_key TEXT, at REAL, reason TEXT, backup TEXT,"
+               " PRIMARY KEY(path, backup))")
     return db
+
+
+SIMULATED = "simulated"  # local-only queue; the exporter reads top-level files only
 
 
 def character_key(header):
@@ -26,6 +41,8 @@ def character_key(header):
 def index(db, key, header, rows, origin):
     fields = ("ts", "ended", "duration_seconds", "character", "realm", "region", "rows", "session_id")
     summary = {k: header[k] for k in fields}
+    if "end_reason" in header:
+        summary["end_reason"] = header["end_reason"]
     summary["character_key"] = character_key(header)
     stats = session_summary(header, rows)
     for field in ("race", "class", "faction"):
@@ -74,12 +91,13 @@ def saved_name(character, directory):
     return first + " " + surname
 
 
-def note_read(folder, sessions, events, new, origin, directory=None):
+def note_read(folder, sessions, events, new, origin, directory=None, latest=True):
+    """Index read sessions. Only a character's current save, not WoW's backup or an archive, is the latest read."""
     if not sessions:
         return
-    latest = max(sessions, key=lambda h: h["ts"])
-    report = {k: latest[k] for k in ("character", "region", "realm", "ended")}
-    report.update(key=session_key(latest), origin=origin, read_at=time.time(), new_sessions=len(new), known=len(sessions)-len(new),
+    last = max(sessions, key=lambda h: h["ts"])
+    report = {k: last[k] for k in ("character", "region", "realm", "ended", "rows")}
+    report.update(key=session_key(last), origin=origin, read_at=time.time(), new_sessions=len(new), known=len(sessions)-len(new),
                   new_rows=sum(h["rows"] for h in sessions if session_key(h) in new))
     with closing(connect(folder)) as db, db:
         offset = 0
@@ -91,40 +109,99 @@ def note_read(folder, sessions, events, new, origin, directory=None):
             if not db.execute("SELECT 1 FROM entry WHERE key=? AND origin IS NOT NULL", (key,)).fetchone():
                 index(db, key, header, events[offset:offset+header["rows"]], origin)
             offset += header["rows"]
-        db.execute("INSERT OR REPLACE INTO latest VALUES (?,?)", (1 if origin == "real" else 2, json.dumps(report)))
+        if latest:
+            db.execute("INSERT OR REPLACE INTO latest VALUES (?,?)", (1 if origin == "real" else 2, json.dumps(report)))
 
 
-def note_save(folder, path, size, sessions):
+SAVE_COLUMNS = ("path", "character_key", "bytes", "rows", "sessions", "read_at", "status", "detail", "code",
+                "archived", "backup", "damaged", "conflicts")
+
+
+def note_save(folder, path, size, sessions, status="ok", code=None, archived=None, damaged=0, conflicts=0,
+              backup=None):
     """Record what a character's in-game buffer holds, so the journal can say when clearing is safe."""
     keys = [session_key(h) for h in sessions]
     owner = character_key(sessions[0]) if sessions else None
+    values = (str(path), owner, size, sum(h["rows"] for h in sessions), json.dumps(keys), time.time(), status, None,
+              code, str(archived) if archived else None, backup, damaged, conflicts)
+    updates = ", ".join(f"{c}=excluded.{c}" for c in SAVE_COLUMNS[2:])
     with closing(connect(folder)) as db, db:
-        db.execute("INSERT INTO save_state VALUES (?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
-                   "character_key=COALESCE(excluded.character_key, save_state.character_key), bytes=excluded.bytes, "
-                   "rows=excluded.rows, sessions=excluded.sessions, read_at=excluded.read_at",
-                   (str(path), owner, size, sum(h["rows"] for h in sessions), json.dumps(keys), time.time()))
+        db.execute(f"INSERT INTO save_state ({','.join(SAVE_COLUMNS)}) VALUES ({','.join('?' * len(SAVE_COLUMNS))}) "
+                   f"ON CONFLICT(path) DO UPDATE SET character_key=COALESCE(excluded.character_key, "
+                   f"save_state.character_key), {updates}", values)
+
+
+def note_rejected(folder, path, reason, backup):
+    """The current save could not be read. Its earlier contents no longer describe the in-game buffer."""
+    with closing(connect(folder)) as db, db:
+        owner = db.execute("SELECT character_key FROM save_state WHERE path=?", (str(path),)).fetchone()
+        db.execute("INSERT INTO save_state (path, character_key, read_at, status, detail, code, backup, sessions) "
+                   "VALUES (?,?,?,?,?,NULL,?,'[]') ON CONFLICT(path) DO UPDATE SET read_at=excluded.read_at, "
+                   "status=excluded.status, detail=excluded.detail, code=NULL, backup=excluded.backup",
+                   (str(path), owner[0] if owner else None, time.time(), "rejected", reason, backup))
+        db.execute("INSERT OR IGNORE INTO rejection VALUES (?,?,?,?,?)",
+                   (str(path), owner[0] if owner else None, time.time(), reason, backup))
 
 
 def saved_buffer(folder, character):
     """The most recently read save for a character, or None."""
     with closing(connect(folder)) as db:
-        row = db.execute("SELECT bytes, rows, sessions, read_at FROM save_state WHERE character_key=? "
+        row = db.execute(f"SELECT {','.join(SAVE_COLUMNS)} FROM save_state WHERE character_key=? "
                          "ORDER BY read_at DESC LIMIT 1", (character,)).fetchone()
     if not row:
         return None
-    return {"bytes": row[0], "rows": row[1], "sessions": json.loads(row[2]), "read_at": row[3]}
+    save = dict(zip(SAVE_COLUMNS, row))
+    save["sessions"] = json.loads(save["sessions"] or "[]")
+    save["status"] = save["status"] or "ok"
+    return save
+
+
+GAP_SECONDS = 120
+
+
+def gaps(folder, entries, character):
+    """Explain the time between consecutive sessions from the evidence available. Elapsed time alone is not loss."""
+    with closing(connect(folder)) as db:
+        rejections = list(db.execute("SELECT at, reason, backup FROM rejection WHERE character_key=?", (character,)))
+    ordered = sorted(entries, key=lambda e: e["ts"])
+    result = []
+    for before, after in zip(ordered, ordered[1:]):
+        ended = before["ts"] + before["duration_seconds"]
+        if after["ts"] - ended < GAP_SECONDS:
+            continue
+        gap = {"from": ended, "to": after["ts"], "after": before["key"], "recoverable": None}
+        reason = before.get("end_reason")
+        found = [r for r in rejections if ended <= r[0] <= after["ts"] + 60]
+        if found:
+            gap["cause"] = "save_rejected"
+            gap["evidence"] = f"A save was rejected: {found[0][1]} The original is kept locally."
+            gap["recoverable"] = Path(found[0][2]).name if found[0][2] else None
+        elif reason == "full":
+            gap["cause"], gap["evidence"] = "buffer_full", "The in-game buffer filled, so recording stopped."
+        elif reason == "stop":
+            gap["cause"], gap["evidence"] = "stopped", "Recording was stopped with /chronicle stop."
+        elif reason in ("save", "logout"):
+            gap["cause"] = "not_playing"
+            gap["evidence"] = "The earlier session ended with a reload or logout. The next one began when you returned."
+        else:
+            gap["cause"] = "unknown"
+            gap["evidence"] = "Not recorded. The earlier session was saved by an addon before 2.8, so the reason is unknown."
+        result.append(gap)
+    return result
 
 
 def history(folder, mode="real", selected=None):
     with closing(connect(folder)) as db, db:
         keys = {key for key, in db.execute("SELECT key FROM entry WHERE json_extract(header,'$.character_key') IS NOT NULL")}
-        for path in folder.glob("*.jsonl"):
+        for path in [*folder.glob("*.jsonl"), *(folder / SIMULATED).glob("*.jsonl")]:
             if path.stem in keys:
                 continue
             try:
                 with path.open() as stream:
                     header = json.loads(next(stream))
-                    index(db, path.stem, header, [json.loads(line) for line in stream], None)
+                    origin = "simulated" if path.parent.name == SIMULATED else None
+                    index(db, path.stem, header, [json.loads(line) for line in stream], origin)
+                keys.add(path.stem)
             except (OSError, ValueError, KeyError, StopIteration):
                 continue
         last = db.execute("SELECT report FROM latest WHERE id=?", (1 if mode == "real" else 2,)).fetchone()
