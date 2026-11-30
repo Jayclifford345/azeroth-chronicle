@@ -6,9 +6,16 @@ Turn a **WoW Forever** play session into a field journal. See what you wore when
 
 The addon records observations in your character’s save. When you reload or log out, the companion reads the completed session on your machine. You can browse it locally or send logs, metrics and traces through Grafana Alloy to your own Grafana Cloud stack.
 
-**Start here:** Download and extract the repo, then double-click **Set Up Azeroth Chronicle.command** (Mac) or **Set Up Azeroth Chronicle.cmd** (Windows). The wizard opens in your browser and verifies your first character save. Choose local recording or connect your own Grafana Cloud stack.
+## Set up your first recording
 
-**[Setup and troubleshooting](docs/setup.md)** · [Try a local sample without WoW](docs/setup.md#try-a-local-sample-without-wow) · [Architecture and example payloads](ARCHITECTURE.md)
+1. **Open the setup wizard.** On GitHub, choose **Code → Download ZIP** and extract it to a folder you’ll keep. In that folder, double-click **Set Up Azeroth Chronicle.command** on macOS or **Set Up Azeroth Chronicle.cmd** on Windows. If you need Python 3.9 or newer, the launcher offers the official installer.
+2. **Install the addon.** In the browser wizard, select your WoW Forever client folder (`_forever_`) and choose **Install addon**. If the addon is already current, choose **Use this installation**.
+3. **Record and verify a save.** Enable **Azeroth Chronicle** at character selection, enter the world and type `/chronicle start`. Move a few steps, then click **Save & Reload** in the addon. Match the character, time and row count in WoW chat to the wizard’s archived recording.
+4. **Choose where to keep the recording.** Choose **Finish with local recording** to use the companion on your computer. For Grafana Cloud, start Docker Desktop and choose **Connect Grafana Cloud**. Enter your stack URL, OTLP endpoint, numeric instance ID and a token with `logs:write`, `metrics:write` and `traces:write`. Choose **Test connection**, review the queued recordings, then **Start sending**. The wizard shows a separate delivery receipt for each signal.
+
+To start the companion automatically, choose **Start at login** on the final screen. You can also reopen the launcher or choose **Settings → Run setup checks** in the running companion.
+
+[Setup and troubleshooting](docs/setup.md) · [Try a local sample without WoW](docs/setup.md#try-a-local-sample-without-wow) · [Architecture and example payloads](ARCHITECTURE.md)
 
 ## Inside a session
 
@@ -18,7 +25,7 @@ The addon records observations in your character’s save. When you reload or lo
 | Journey dashboard | Chart health, resources, experience, copper, pet health and combat damage at gameplay time. Follow positions and combat through a session trace. Inspect starting gear, each swap, armour changes, quests, loot and active pet history at gameplay time. The travel and crafting table shows Hearthstone casts, item effects and crafted items with their observed positions. |
 | Progression dashboard | Follow experience and copper during play. Compare XP gained, XP per hour and net copper across saves. Look up observed skill ranks and faction standing. |
 
-Start once per character with `/chronicle start`. **Save & Reload** writes the session and resumes recording. The addon captures only values WoW makes available. Older recordings can have fewer fields. [Recording format and limits](companion/FORMAT.md)
+Recording resumes after each **Save & Reload**. Use `/chronicle start` once for each additional character. The addon captures only values WoW makes available. Older recordings can have fewer fields. [Recording format and limits](companion/FORMAT.md)
 
 ## Personal use and privacy
 
