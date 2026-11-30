@@ -4,13 +4,12 @@ import argparse
 import hashlib
 import os
 import sqlite3
-import tempfile
 import sys
 import time
 from pathlib import Path
 
 from journal import note_read, note_rejected, note_save
-from read_recording import read_bytes, write_sessions
+from read_recording import publish_once, read_bytes, write_sessions
 
 SAVE_GLOB = "WTF/Account/*/*/*/SavedVariables/AlloyRoute.lua"
 HISTORY = ".save-history"
@@ -20,16 +19,8 @@ HISTORY_BYTES = 200 * 1024 * 1024  # all characters together; the newest copy of
 
 def private_copy(dest, content):
     """Write content to dest once, atomically, readable only by this user."""
-    if dest.exists():
-        return
-    with tempfile.NamedTemporaryFile(dir=dest.parent) as tmp:
-        tmp.write(content)
-        tmp.flush()
-        os.fsync(tmp.fileno())
-        try:
-            os.link(tmp.name, dest)
-        except FileExistsError:
-            pass
+    if not dest.exists():
+        publish_once(dest, content)
 
 
 def backup_save(output, raw, reason):
@@ -184,7 +175,10 @@ def main():
     parser.add_argument("--client", type=Path, default=Path("/Volumes/T7/Blizzard/World of Warcraft/_forever_"))
     parser.add_argument("--export-dir", type=Path, default=Path(__file__).resolve().parents[1] / "exports")
     parser.add_argument("--port", type=int, default=8096, help="local companion UI port")
+    parser.add_argument("--cloud-env", type=Path, help="private Cloud configuration used by this installation")
     args = parser.parse_args()
+    if args.cloud_env:
+        os.environ["AZEROTH_CHRONICLE_CLOUD_ENV"] = str(args.cloud_env.resolve())
     from control import Companion, serve
     serve(Companion(args.export_dir, args.client, scan), args.port)
 

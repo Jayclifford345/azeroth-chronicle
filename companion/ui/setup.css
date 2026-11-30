@@ -1,0 +1,36 @@
+body { padding-bottom: 2.5rem }
+header .bar { max-width: 1080px; justify-content: space-between }
+header a { color: #f4e4bf }
+.folio { width: min(1020px,94vw); margin: clamp(20px,6vh,70px) auto; display: grid; grid-template-columns: minmax(240px, .78fr) minmax(0,1.25fr); background: #f7edd3 url(/paper.svg); border: 1px solid #a98a54; border-radius: 6px; box-shadow: 0 18px 52px #130d0bcc, 0 4px 0 #d3c2a0; overflow: hidden }
+.folio aside { background: linear-gradient(90deg,#e9d9b6,#f2e7cf 94%,#dacaac); border-right: 1px solid #c8b28a }
+.plate { min-height: 160px; height: clamp(160px,19vw,222px); background: #ada17b url(/field-plate.jpg) center 45% / cover; border-bottom: 2px solid #99804f }
+.contents,.leaf { padding: clamp(22px,4vw,50px) }
+.contents h1 { font: 500 clamp(30px,3.2vw,46px)/1.03 var(--serif); color: #3e3526 }
+.contents h1 em { color: #395340 }
+#steps { list-style: none; padding: 0; margin: 28px 0 0; counter-reset: chapter }
+#steps li { counter-increment: chapter; display: flex; align-items: center; gap: 11px; padding: 7px 0; color: #66583d }
+#steps li::before { content: counter(chapter, upper-roman); width: 1.9rem; text-align: center; border-bottom: 1px solid #b19b71; font-size: .83rem }
+#steps li[aria-current] { color: #254831; font-weight: bold }
+#steps li.done::before { content: "✓"; color: #285437 }
+.folio-number { text-transform: uppercase; letter-spacing: .14em; color: #715b37; font-size: .8rem; margin-bottom: 1.3rem }
+.leaf h2 { font: 500 clamp(30px,3.3vw,46px)/1.13 var(--serif); color: #3d3223; margin-bottom: 16px }
+.leaf h3 { font-size: 1.35rem; margin-bottom: 6px }
+.leaf p,.instructions { margin: 0 0 16px; max-width: 60ch }
+.leaf form { display: grid; gap: 10px; margin: 20px 0 }
+.leaf form button { justify-self: start }
+.leaf label { display: grid; gap: 4px; color: #43351e }
+.leaf input { width: 100%; min-width: 0; background: #fffaea; min-height: 42px; border: 1px solid #9e8961; padding: 7px 10px }
+.path-row,.inline-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.path-row > input { flex: 1 1 200px }
+.leaf button,.open { min-height: 40px; margin: 2px 4px 2px 0 }
+.leaf button.primary,.open { background: #31523f; border: 1px solid #284533; color: #fff7e3; border-radius: 4px; padding: 9px 15px; text-decoration: none }
+.leaf :disabled { opacity: .58; cursor: wait }
+.receipt,.login { background: #e9e1c8; padding: 14px 16px; border-left: 3px solid #628064 }
+.login { margin: 26px 0 14px }
+.instructions { padding-left: 24px }
+.instructions li { margin: 10px 0 }
+#notice:empty,#error:empty { display: none }
+#error { color: #752b20; margin-top: 14px }
+.leaf :focus-visible { outline: 3px solid #416b88; outline-offset: 3px }
+.leaf h2:focus { outline: none }
+@media(max-width:670px) { .folio { grid-template-columns: 1fr } .folio aside { display:flex; align-items:stretch; border:0; border-bottom:1px solid #b9a479 } .plate { width:26%; min-height:100%; height:auto; border:0 } .contents { flex:1; padding:15px } .contents h1 { font-size:24px } .contents h1 br { display:none } #steps { margin:8px 0 0 } #steps li { display:none } #steps li[aria-current] { display:flex } }

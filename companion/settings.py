@@ -115,8 +115,9 @@ def start_collector(folder):
     request_retry(folder)
     cmd = [docker, "compose", "-p", "wow-route-cloud", "--env-file", str(ENV),
            "-f", str(CLOUD / "docker-compose.yml"), "up", "-d", "--build"]
-    env = {**os.environ, "ALLOYROUTE_EXPORT_DIR": str(folder), "AZEROTH_CHRONICLE_CLOUD_ENV": str(ENV),
-           "CHRONICLE_UID": str(os.getuid()), "CHRONICLE_GID": str(os.getgid())}
+    env = {**os.environ, "ALLOYROUTE_EXPORT_DIR": str(folder), "AZEROTH_CHRONICLE_CLOUD_ENV": str(ENV)}
+    if os.name != "nt":
+        env.update(CHRONICLE_UID=str(os.getuid()), CHRONICLE_GID=str(os.getgid()))
     proc = subprocess.run(cmd, capture_output=True, timeout=180, env=env)
     if proc.returncode:
         raise ValueError("Docker could not start the collector. Check that Docker is running and the ports are free.")

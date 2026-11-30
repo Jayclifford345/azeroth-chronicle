@@ -6,7 +6,9 @@ Turn a **WoW Forever** play session into a field journal. See what you wore when
 
 The addon records observations in your character’s save. When you reload or log out, the companion reads the completed session on your machine. You can browse it locally or send logs, metrics and traces through Grafana Alloy to your own Grafana Cloud stack.
 
-**[Set up your first recording](docs/setup.md)** · [Try a local sample without WoW](docs/setup.md#try-a-local-sample-without-wow) · [Architecture and example payloads](ARCHITECTURE.md)
+**Start here:** Download and extract the repo, then double-click **Set Up Azeroth Chronicle.command** (Mac) or **Set Up Azeroth Chronicle.cmd** (Windows). The wizard opens in your browser and verifies your first character save. Choose local recording or connect your own Grafana Cloud stack.
+
+**[Setup and troubleshooting](docs/setup.md)** · [Try a local sample without WoW](docs/setup.md#try-a-local-sample-without-wow) · [Architecture and example payloads](ARCHITECTURE.md)
 
 ## Inside a session
 

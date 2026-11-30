@@ -15,13 +15,16 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import recovery
+from setup_wizard import Wizard
+from setup_launcher import APP_ID
 from export_signals import GROWTH_SIGNAL, SUMMARY_SIGNAL, TRACE_SIGNAL, activity_trace_id
 from read_recording import MAX_BYTES, MAX_ROWS
 from settings import configure_cloud, load_settings, public_cloud, request_retry, save_private, start_collector, test_cloud
 from simulate import simulate
 
 UI = Path(__file__).with_name("ui")
-ASSETS = {"/field-plate.jpg": ("field-plate.jpg", "image/jpeg"), "/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
+ASSETS = {"/setup": ("setup.html", "text/html"), "/setup.css": ("setup.css", "text/css"),
+          "/setup.js": ("setup.js", "text/javascript"), "/field-plate.jpg": ("field-plate.jpg", "image/jpeg"), "/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
           "/app.js": ("app.js", "text/javascript"), "/paper.svg": ("paper.svg", "image/svg+xml"),
           "/leather.svg": ("leather.svg", "image/svg+xml")}
 
@@ -39,6 +42,7 @@ class Companion:
         self.error = ""
         self.portraits = Portraits(self.folder)
         self.portrait_lock = threading.Lock()
+        self.wizard = Wizard(self)
 
     def watch(self):
         while True:
@@ -252,6 +256,16 @@ class Companion:
         return result
 
     def action(self, route, data):
+        if route == "/setup/browse":
+            # A native picker owns its own UI thread. Keep the watcher free while it is open.
+            result = subprocess.run([os.sys.executable, str(Path(__file__).with_name("setup_launcher.py")), "--pick-folder"],
+                                    capture_output=True, timeout=180)
+            if result.returncode:
+                raise ValueError("The folder picker is unavailable. Paste your WoW folder path into the field.")
+            return {"path": json.loads(result.stdout)}
+        if route.startswith("/setup/"):
+            with self.lock:
+                return self.wizard.action(route[len("/setup/"):], data)
         if route == "/portrait-settings":
             with self.portrait_lock:
                 self.portraits.configure(data.get("client_id"), data.get("secret"))
@@ -338,6 +352,15 @@ def serve(app, port):
             if not self.allowed():
                 return self.reply(403, b"{}")
             path = urlsplit(self.path).path
+            if path == "/setup/identity":
+                return self.reply(200, json.dumps({"app": APP_ID}).encode())
+            if path == "/setup/status":
+                try:
+                    with app.lock:
+                        state = app.wizard.status()
+                    return self.reply(200, json.dumps(state).encode())
+                except (OSError, ValueError, sqlite3.Error):
+                    return self.reply(503, b'{"error":"Cannot read setup evidence right now. Retry in a moment."}')
             if path == "/status":
                 return self.reply(200, json.dumps(app.status(parse_qs(urlsplit(self.path).query).get("character",[None])[0])).encode())
             if path in ASSETS:
@@ -357,7 +380,9 @@ def serve(app, port):
                 if not isinstance(data, dict):
                     raise ValueError("Expected a settings object.")
                 result = app.action(self.path, data)
-            except (ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            except subprocess.SubprocessError:
+                return self.reply(400, b'{"error":"The system command failed or timed out. Check the application is available and retry."}')
+            except (ValueError, TypeError, OSError, sqlite3.Error) as exc:
                 return self.reply(400, json.dumps({"error": str(exc)}).encode())
             self.reply(200, json.dumps(result or {"ok":True}).encode())
 
@@ -367,6 +392,7 @@ def serve(app, port):
 
     # Bind first, so a second instance cannot start watching or writing.
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        app.port = server.server_port
         threading.Thread(target=app.watch, daemon=True).start()
         print(f"Azeroth Chronicle companion: http://127.0.0.1:{port}", flush=True)
         server.serve_forever()

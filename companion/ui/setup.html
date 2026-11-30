@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up Azeroth Chronicle</title>
+  <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/setup.css">
+  <script src="/setup.js" defer></script>
+</head>
+<body>
+<header><div class="bar"><span class="brand">Azeroth <em>Chronicle</em></span><a href="/">Open companion</a></div></header>
+<main class="folio">
+  <aside aria-label="Setup progress">
+    <div class="plate" role="img" aria-label="Illustrated landscape from the field journal"></div>
+    <div class="contents"><h1>Set up your<br><em>field journal</em></h1>
+      <ol id="steps"><li>Install the addon</li><li>Record a session</li><li>Choose delivery</li><li>Finish setup</li></ol>
+    </div>
+  </aside>
+  <div class="leaf">
+    <p id="progress" class="folio-number">Opening your journal…</p>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="client" hidden>
+      <h2 tabindex="-1">Find your game</h2>
+      <p>Choose the <code>_forever_</code> folder for the copy of World of Warcraft you play.</p>
+      <form id="install"><label for="path">WoW Forever folder</label>
+        <div class="path-row"><input id="path" list="paths" required spellcheck="false" autocomplete="off"><button id="browse" type="button">Browse…</button></div>
+        <datalist id="paths"></datalist><small id="client-note"></small>
+        <button class="primary" id="install-button">Install addon</button>
+      </form>
+    </section>
+    <section id="record" hidden>
+      <h2 tabindex="-1">Record a session</h2>
+      <ol class="instructions"><li>Enable <strong>Azeroth Chronicle</strong> on the WoW character selection screen.</li><li>Enter the world, type <code>/chronicle start</code>, and move a few steps.</li><li>Click <strong>Save &amp; Reload</strong> in the addon. Keep this window open while you play.</li></ol>
+      <p class="receipt" id="waiting">Waiting for WoW to write your first save…</p>
+      <button type="button" class="back">Change game folder</button>
+    </section>
+    <section id="destination" hidden>
+      <h2 tabindex="-1">Your first recording</h2>
+      <p class="receipt saved"></p>
+      <p>The companion has archived this save on your computer. Where would you like to use it?</p><p id="existing-cloud" hidden>Your companion already has a Cloud destination. Finishing local checks keeps your existing delivery settings.</p>
+      <button id="local" class="primary">Finish with local recording</button>
+      <button id="cloud-choice">Connect Grafana Cloud</button>
+    </section>
+    <section id="cloud" hidden>
+      <h2 tabindex="-1">Connect Grafana Cloud</h2>
+      <p>Use your stack’s OpenTelemetry connection details and a write token with <code>logs:write</code>, <code>metrics:write</code> and <code>traces:write</code>.</p>
+      <p id="docker-state" role="status"></p>
+      <div class="inline-actions"><a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noreferrer">Get Docker Desktop</a><button id="docker" class="quiet">Recheck Docker</button></div>
+      <form id="cloud-form">
+        <label>Grafana stack URL<input type="url" name="stack_url" placeholder="https://your-stack.grafana.net" required></label>
+        <label>OTLP endpoint<input type="url" name="otlp_url" placeholder="https://…/otlp" required></label>
+        <label>Numeric instance ID<input name="otlp_user" inputmode="numeric" pattern="[0-9]+" required></label>
+        <label>Write token<input name="otlp_token" type="password" autocomplete="off" spellcheck="false"></label>
+        <p class="receipt" id="queue"></p><p id="test-result" role="status"></p>
+        <button type="button" id="test">Test connection</button><button id="send" class="primary">Start sending</button>
+      </form><button class="change quiet">Back to delivery choices</button>
+    </section>
+    <section id="delivery" hidden>
+      <h2 tabindex="-1">Check your delivery</h2><p class="receipt saved"></p>
+      <p>Waiting for the collector to acknowledge this session.</p><ul id="receipts"></ul>
+      <p id="delivery-problem"></p><button id="retry-send">Check Cloud settings</button>
+      <a href="/">Open session ledger</a>
+    </section>
+    <section id="finish" hidden>
+      <h2 tabindex="-1">Your journal is ready</h2><p class="receipt saved"></p>
+      <p id="outcome"></p>
+      <div class="inline-actions"><a class="primary open" href="/">Open companion</a><a id="stack" hidden>Open Grafana</a></div>
+      <div class="login"><h3>Next time you play</h3><p>Double-click the launcher again, or have the companion start in the background when you sign in.</p>
+      <button id="startup">Start at login</button><p id="login-state" role="status"></p></div>
+      <button class="change quiet">Review delivery choices</button><button class="back quiet">Check game folder</button>
+    </section>
+    <p id="error" role="alert"></p>
+    <noscript>Enable JavaScript in your browser to use the setup wizard.</noscript>
+  </div>
+</main></body></html>

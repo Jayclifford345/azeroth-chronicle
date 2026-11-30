@@ -471,6 +471,26 @@ def session_files(sessions, events):
         offset = end
 
 
+def publish_once(dest, content):
+    """Publish a complete file without replacing an existing one, including on Windows."""
+    fd, filename = tempfile.mkstemp(dir=dest.parent)
+    name = Path(filename)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if os.name == "nt":
+            os.rename(name, dest)  # Windows rename fails if dest exists
+        else:
+            os.link(name, dest)
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        name.unlink(missing_ok=True)
+
+
 def write_sessions(folder, sessions, events, conflicts=None):
     """Publish complete, immutable files so Alloy can retain its tail offsets.
 
@@ -488,21 +508,12 @@ def write_sessions(folder, sessions, events, conflicts=None):
             if conflicts is not None:
                 conflicts.append({"key": key, "session_id": session["session_id"]})
                 continue
-        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-            try:
-                tmp.write(body)
-                tmp.flush()
-                # link publishes without replacing a file another reader has already created.
-                try:
-                    os.link(tmp.name, dest)
-                    published.add(key)
-                except FileExistsError:
-                    if dest.read_bytes() != body:
-                        if conflicts is None:
-                            raise RecordingError(f"Conflicting contents for session {session['session_id']}.")
-                        conflicts.append({"key": key, "session_id": session["session_id"]})
-            finally:
-                os.unlink(tmp.name)
+        if publish_once(dest, body):
+            published.add(key)
+        elif dest.read_bytes() != body:
+            if conflicts is None:
+                raise RecordingError(f"Conflicting contents for session {session['session_id']}.")
+            conflicts.append({"key": key, "session_id": session["session_id"]})
     return published
 
 

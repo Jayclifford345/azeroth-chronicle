@@ -1,6 +1,18 @@
 # Set up Azeroth Chronicle
 
-This walkthrough takes you from a fresh checkout to a saved WoW Forever session on macOS. You can stop after the local journal works. Docker and Grafana Cloud are needed only for Cloud delivery. For an offline trial, skip to [Try a local sample without WoW](#try-a-local-sample-without-wow).
+## Use the setup wizard on Mac or Windows
+
+1. Download the repository with **Code → Download ZIP**, extract it to a folder you intend to keep, and open **Set Up Azeroth Chronicle.command** on Mac or **Set Up Azeroth Chronicle.cmd** on Windows. If Python 3.9 or newer is missing, the launcher offers its official installer. On Windows, reopen the launcher after installation if the terminal still has the old PATH.
+2. In your browser, choose the WoW Forever folder and install the addon. If the folder picker is unavailable, paste the path to `_forever_`. Start WoW once if it has yet to create the `WTF` folder.
+3. Follow the in-game steps and look for the character, time and row count from your save. The companion verifies that it archived the recording. **Finish with local recording** works without Docker or a Grafana account.
+4. For Cloud, open Docker Desktop and choose **Connect Grafana Cloud**. Test your stack details and review the queue before **Start sending**. The wizard verifies logs, metrics and traces for the same recording. The dashboards and Battle.net portraits are optional.
+5. On the last screen, choose **Start at login** if desired. The Mac login item or Windows current-user scheduled task takes effect at the next sign-in. Keep the extracted repo in place. On Mac, remove the item with `sh companion/install_service.sh --uninstall`. On Windows, open Task Scheduler and remove the **Azeroth Chronicle** task for your user.
+
+Reopen the launcher to resume, or choose **Settings → Run setup checks** in the companion. Default private storage is `~/Library/Application Support/Azeroth Chronicle` on Mac and `%LOCALAPPDATA%\Azeroth Chronicle` on Windows. An existing companion on port 8096 keeps its own storage, settings and receipts. Restart older versions from their original checkout and storage before opening the wizard.
+
+**Release smoke test with WoW:** On each platform, enable the installed addon, record a character, click **Save & Reload** and compare the in-game receipt with the wizard. For the Cloud path, verify the three delivery receipts and open the session in your stack. Sign out and back in to verify optional background startup.
+
+The manual macOS walkthrough follows. For an offline trial, see [Try a local sample without WoW](#try-a-local-sample-without-wow).
 
 ## Install the addon and start the journal
 
